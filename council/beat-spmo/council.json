@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "title": "Which beat-SPMO candidate to build first",
+  "slug": "beat-spmo",
+  "dossier": 1,
+  "date": "2026-10-01",
+  "mode": "parallel",
+  "seats": [
+    {
+      "id": "researcher",
+      "title": "Quant researcher (momentum)",
+      "group": "Method",
+      "weight": 1
+    },
+    {
+      "id": "statistician",
+      "title": "Statistician (overfitting)",
+      "group": "Method",
+      "weight": 1
+    },
+    {
+      "id": "skeptic",
+      "title": "Sceptical reviewer (do nothing)",
+      "group": "Review",
+      "weight": 1
+    },
+    {
+      "id": "data",
+      "title": "Data manager (point-in-time data)",
+      "group": "Method",
+      "weight": 1
+    },
+    {
+      "id": "operator",
+      "title": "Live operator",
+      "group": "Use",
+      "weight": 1
+    },
+    {
+      "id": "risk",
+      "title": "Risk manager (mandate)",
+      "group": "Use",
+      "weight": 1
+    }
+  ]
+}

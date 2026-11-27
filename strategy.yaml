@@ -1,0 +1,57 @@
+# Strategy v1: Trend-filtered momentum with a quality screen.
+#
+# Hypothesis: US large/mid caps with strong 6-12 month price trends keep outperforming for
+# the next 1-6 months (the momentum effect, documented since the 1990s across markets).
+# Risks: momentum "crashes" in sharp market rebounds, and crowding. The 200-day trend filters,
+# the market regime switch and the mandate's drawdown ladder are there to limit the damage.
+#
+# Portfolio limits (sizes, sectors, stops, drawdown, taxes) come from mandate.yaml.
+# This file only says how stocks are scored and chosen.
+
+name: trend_momentum_v1
+
+signals:
+  long_lookback_days: 252      # ~12 months
+  mid_lookback_days: 126       # ~6 months
+  skip_days: 21                # skip the latest month (short-term reversal effect)
+  vol_lookback_days: 252
+  risk_adjust_long: false      # true = divide 12-1 return by volatility (tested worse, see below)
+  weights:
+    long_momentum: 0.6         # 12-1 month return
+    mid_momentum: 0.4          # 6-1 month return
+    low_volatility: 0.0        # tested at 0.2: tilted into utilities/staples and lagged badly
+  winsorize_z: 3.0
+  # Chosen on 2015-2021 (development) from 4 variants; 2022+ held out as the test.
+  # Dev results: raw momentum + equal weights 19.0%/yr vs SPY 14.8%; the risk-adjusted,
+  # low-vol, inverse-vol version made 2.2%/yr.
+  # Re-run on the point-in-time universe (2026-09-30, backtest_results/compare_variants_pit.md): these
+  # rules made 4.5%/yr in 2015-2021 vs SPY 14.8% and MTUM 16.4%; no variant beat either (best: the same
+  # rules without the regime filter, 7.5%). The 19.0% above came from look-ahead bias.
+
+filters:
+  sma_days: 200                # stock must trade above its 200-day average
+  max_1m_return: 0.40          # skip +40% one-month spikes (buyout targets, blow-offs)
+  min_history_days: 273
+  # Data hygiene (added 2026-09-30): skip a stock whose last min_history_days contain a daily jump above
+  # +300%: a corrupted history such as CHRD's bankruptcy re-listing (+25,733%) or a botched reverse-split
+  # adjustment. (A "price under $1" rule was tested and dropped: it mostly blocked real winners like CVNA.)
+  max_daily_jump: 3.0
+
+regime:
+  benchmark: SPY
+  sma_days: 200
+  risk_off_invested: 0.60      # SPY below its 200-day average -> max 60% invested
+
+selection:
+  target_positions: 18
+  entry_rank_max: 40           # only buy names ranked in the top 40
+  hold_rank_max: 75            # keep a holding while it stays in the top 75 (cuts turnover and taxes)
+  weighting: equal             # equal | inverse_vol (inverse_vol tested worse)
+
+# Applied in paper/live runs only. Free data has no point-in-time fundamentals, so the
+# backtest can't test this screen.
+quality_screen:
+  enabled: true
+  require_positive_operating_margin: true
+  require_positive_free_cash_flow: true
+  max_debt_to_equity: 3.0      # skipped when the data source doesn't report it (e.g. banks)

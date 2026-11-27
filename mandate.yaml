@@ -1,0 +1,161 @@
+# Investment mandate: the agent's rulebook.
+# Every recommendation must pass these rules. Code enforces them; prompts only explain them.
+# Values marked TODO still need your input.
+
+version: 1
+last_reviewed: 2026-09-29
+
+account:
+  capital_usd: TODO            # e.g. 50000
+  account_type: taxable        # taxable | ira | roth
+  broker: TODO                 # e.g. schwab, fidelity, ibkr, alpaca
+  mode: paper                  # recommend_only | paper | live. Paper = Alpaca paper account (trade_alpaca.py); no real money.
+  paper_capital_usd: 100000    # starting value of the simulated portfolio; set to your real size for realism
+
+execution:
+  # Broker execution guardrails. trade_alpaca.py checks all of these before every run.
+  paper_broker: alpaca         # orders go to an Alpaca PAPER account (no real money)
+  allow_live: false            # code refuses live keys/endpoints regardless of this flag
+  max_orders_per_run: 25       # more than this in one run = something is wrong; abort
+  max_order_pct_equity: 0.10   # any single order above 10% of equity is rejected
+  max_gross_exposure: 1.00     # never use margin: projected positions <= 100% of equity
+  kill_switch_file: KILL_SWITCH  # if this file exists in the project folder, no orders are placed
+
+objectives:
+  # Changed 2026-10-01 (proposals/2026-10-01-lab-objectives.md): the agent is a research lab. Its job is to learn how
+  # a systematic strategy behaves, honestly graded against the fund running the same idea. The old goals (30% a year,
+  # beat SPY by 5 points over 12 months, Sharpe at least 0.8) were never supported by an honest test.
+  purpose: research_lab
+  benchmark: SPMO              # the yardstick: the investable momentum fund
+  secondary_benchmarks: [SPY, MTUM]
+  # Planning numbers from the point-in-time backtest of v1.6 (2015-2026). Expectations, not targets.
+  expectation:
+    annual_return: 0.10
+    sharpe: 0.5
+    worst_drawdown: -0.30
+  # The lab is graded on process every quarter, and on performance only over min_years.
+  success_criteria:
+    process:
+      - every trade follows the written rules (the report, ledger and broker agree)
+      - the worst drawdown stays inside risk.max_drawdown_hard
+      - fills average no worse than the backtest's 0.15% cost budget
+      - every change and every backtest is logged, with its bar written before the run
+    performance:               # reported every quarter; judged only after min_years
+      vs: SPMO
+      measures: [information_ratio, sharpe_difference, worst_drawdown]
+  # How results are judged (evaluation.py): Sharpe ratio +/- standard error, the deflated Sharpe ratio (corrects for
+  # every variant tried; trial count in journey/journey.yaml), and information ratios vs the grading benchmarks.
+  grading:
+    min_years: 3
+    benchmarks: [SPMO, SPY, MTUM]
+  review_cadence: quarterly
+
+horizon:
+  typical_hold_months: [1, 6]
+  min_hold_days: 20            # avoid churn; exceptions only for exit triggers below
+  rebalance: monthly           # full re-rank on the first trading day of each month; stops checked daily
+  rebalance_override:          # TEMPORARY (requested 2026-09-29): re-rank every trading day for one week
+    cadence: daily
+    until: 2026-10-03          # inclusive; monthly resumes automatically after this date
+
+universe:
+  region: US
+  exchanges: [NYSE, NASDAQ]
+  min_market_cap_usd: 2_000_000_000
+  min_avg_daily_dollar_volume_usd: 20_000_000   # 30-day average
+  min_price_usd: 5
+  include_adrs: false
+  exclude:
+    security_types: [etf, spac, otc, leveraged_etf, inverse_etf]
+    # Personal exclusions: a plain ticker (always) or {ticker, from, until, reason}. Dated entries apply only
+    # inside their window, so backtests keep the stock's history before the reason existed. A held stock
+    # that becomes excluded is sold at the next run (strategy.decide).
+    tickers:
+      - ticker: ROKU
+        from: 2026-06-12           # deal news broke (+20% on 5x volume); merger 8-K filed 2026-06-15
+        reason: pending acquisition by Fox; trades as merger arbitrage, not momentum (added 2026-09-30)
+    sectors: []
+
+portfolio:
+  positions: {min: 15, max: 20}
+  position_size:
+    max_weight: 0.08           # at purchase and at any time; trims above 0.10 after drift
+    drift_trim_threshold: 0.10
+    min_weight: 0.02           # anything smaller isn't worth the tracking
+    default_weight: 0.05
+  sector:
+    max_weight: 0.25           # GICS sector
+    min_sectors: 5
+  correlation:
+    max_pairwise: 0.80         # 1-year daily returns; flag pairs above this
+  cash:
+    target: 0.05
+    max_normal: 0.15           # can exceed only under drawdown rules below
+  leverage: none
+  shorting: false
+  options: false
+
+risk:
+  # You chose a 30%+ tolerance. The ladder below de-risks before that point is hit.
+  max_drawdown_hard: 0.30      # from portfolio high-water mark
+  drawdown_ladder:
+    - at: 0.15
+      action: review            # agent writes a drawdown report; no forced selling
+    - at: 0.22
+      action: reduce_gross      # cut weakest positions until invested <= 75%
+      target_invested: 0.75
+    - at: 0.30
+      action: halt_new_buys     # invested <= 50%; no new positions for a cooling-off period
+      target_invested: 0.50
+      # Resume only after BOTH: 30 days have passed AND SPY is back above its 200-day average.
+      # On resume the high-water mark resets to current value (a fresh -30% budget), otherwise
+      # a half-cash portfolio can never climb back and the halt lasts forever.
+      resume_after_days: 30
+      resume_requires_risk_on: true
+      reset_high_water_mark: true
+  cap_tolerance: 0.02          # only force-sell when over an invested cap by more than 2 pts
+  position_stop_loss: 0.20     # from entry; triggers mandatory re-review, sell if thesis broken
+  position_trailing_stop: 0.25 # from position high
+  max_new_positions_per_month: 5
+  earnings_rule: flag          # flag | avoid. Flag new entries within 5 trading days of earnings.
+  earnings_window_days: 5
+
+exits:
+  # Any one of these triggers a sell or re-review.
+  triggers:
+    - thesis_invalidated        # the specific reason for buying no longer holds
+    - stop_loss_hit
+    - trailing_stop_hit
+    - better_candidate          # replacement must rank meaningfully higher (see below)
+    - mandate_breach            # size, sector, or correlation limit exceeded
+  replacement_rank_gap: 10      # new idea must outrank the holding by 10+ places to swap
+
+recommendation_format:
+  # Every pick the agent outputs must include all of these fields.
+  required_fields:
+    - ticker
+    - action                    # buy | add | trim | sell | hold
+    - target_weight
+    - thesis                    # 2-3 sentences, falsifiable
+    - invalidation              # what would prove the thesis wrong
+    - stop_price
+    - time_horizon_months
+    - confidence                # low | medium | high
+    - key_risks
+    - sources                   # filings, data, news used
+  log_every_recommendation: true   # decision log for scoring later
+
+costs:
+  commission_per_trade_usd: 0
+  exchange_fee_bps: 10         # 0.10% of notional on every buy and sell
+  assumed_slippage_bps: 5      # 0.05% worse fill price on every buy and sell
+  tax_aware: true              # prefer holding past 12 months when close in taxable accounts
+
+tax:
+  # Taxable account rules.
+  wash_sale_days: 31           # never rebuy a ticker within 31 days of selling it at a loss
+  long_term_days: 366          # held > 1 year = long-term capital gains rate
+  defer_window_days: 30        # a winner within 30 days of long-term status is not sold on a
+                               # soft signal (rank/trend); stops still apply
+  rebalance_existing: false    # don't trim winners back to target each month (avoids realizing
+                               # gains); only trim above drift_trim_threshold

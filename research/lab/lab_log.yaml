@@ -1,0 +1,371 @@
+# Research lab run log (research/lab/LAB.md). One item per nightly run, newest last.
+# usage = plan limits from get_usage (percent used): weekly all-models / 5-hour, before and after each round.
+next_round: 50
+forward_tests: [r22]     # ids being tracked on new data; r22 = user-requested forward test of a FAILED idea (2026-10-02), not a pass
+runs:
+  - date: 2026-10-02
+    forward_tests_updated: none (no forward tests yet)
+    rounds:
+      - round: 12
+        idea: "Frog-in-the-pan: the 100 steadiest (low information discreteness) of the top 200 momentum stocks"
+        verdict: gate failed (Sharpe 0.52 vs 0.52, drawdown -59.7% vs -54.2%); window not run
+        trials: 309 -> 310
+        usage_before: {weekly: 19, five_hour: 18}
+        usage_after: {weekly: 20, five_hour: 18}
+      - round: 13
+        idea: "52-week-high momentum: the 100 stocks closest to their 52-week high"
+        verdict: gate failed (Sharpe 0.52 vs 0.52, lower volatility, gain -0.04 in 2008-13); window not run
+        trials: 310 -> 311
+        usage_before: {weekly: 20, five_hour: 18}
+        usage_after: {weekly: 20, five_hour: 19}
+      - round: 14
+        idea: "Bear-state switch: hold the market instead of momentum winners when the market's 24-month return < 0"
+        verdict: gate failed (1927-2015 Sharpe 0.61 vs 0.65, drawdown -84.6% vs -75.8%); window not run
+        trials: 311 -> 312
+        usage_before: {weekly: 20, five_hour: 19}
+        usage_after: {weekly: 20, five_hour: 19}
+    stopped_because: 3 rounds done
+  - date: 2026-10-02
+    note: extra one-off run at the user's request in chat ("run another 3, but just for tonight"); no schedule change
+    forward_tests_updated: none (no forward tests yet)
+    rounds:
+      - round: 15
+        idea: "Factor momentum on momentum: hold the winners only while their 12-month return beats the market's"
+        verdict: gate failed (1927-2015 Sharpe 0.59 vs 0.65); window not run
+        trials: 312 -> 313
+        usage_before: {weekly: 20, five_hour: 19}
+        usage_after: {weekly: 20, five_hour: 20}
+      - round: 16
+        idea: "Smaller-company momentum sleeve: 75% large-cap momentum + 25% small-cap momentum (French), SPMO + XMMO"
+        verdict: gate failed narrowly (Sharpe 0.61 vs 0.57, +0.04 < 0.05; drawdown 1.3 pts deeper); window not run
+        trials: 313 -> 314
+        usage_before: {weekly: 20, five_hour: 20}
+        usage_after: {weekly: 20, five_hour: 20}
+      - round: 17
+        idea: "Return seasonality: of the top 200 winners, the 100 best in the same calendar month over the past 5 years"
+        verdict: gate failed (Sharpe 0.50 vs 0.55, turnover 680%); window not run; same-night empty-pick bug fix logged
+        trials: 314 -> 315
+        usage_before: {weekly: 20, five_hour: 20}
+        usage_after: {weekly: 20, five_hour: 21}
+    stopped_because: 3 rounds done
+  - date: 2026-10-02
+    note: second extra one-off run at the user's request in chat ("ok 3 last ideas for the night"); no schedule change
+    forward_tests_updated: none (no forward tests yet)
+    rounds:
+      - round: 18
+        idea: "Value sleeve: 75% large-cap momentum + 25% large-cap value (French BIG HiBM; window would be SPMO + RPV)"
+        verdict: gate failed (Sharpe 0.55 vs 0.57, drawdown deeper, correlation 0.81); window not run
+        trials: 315 -> 316
+        usage_before: {weekly: 20, five_hour: 22}
+        usage_after: {weekly: 20, five_hour: 23}
+      - round: 19
+        idea: "Gold sleeve: 75% momentum + 25% GLD (gate 2004-12 to 2015-09; FRED unreachable, so no longer gold history)"
+        verdict: gate failed on halves (full span 0.62 vs 0.51 and drawdown -35.5% vs -48.0%, but gain +0.27 then -0.08; IEF matched it); window not run
+        trials: 316 -> 317
+        usage_before: {weekly: 20, five_hour: 23}
+        usage_after: {weekly: 20, five_hour: 23}
+      - round: 20
+        idea: "January switch: hold the market instead of the winners in January (tax-motivated selling of winners)"
+        verdict: gate failed (1927-2015 Sharpe 0.64 vs 0.65; January lag only before 1970); window not run
+        trials: 317 -> 318
+        usage_before: {weekly: 20, five_hour: 23}
+        usage_after: {weekly: 20, five_hour: 23}
+    stopped_because: 3 rounds done
+    problems: FRED's CSV endpoint does not connect from this machine (all requests fail), so gold history starts with GLD in 2004
+  - date: 2026-10-02
+    note: one-off round at the user's request in chat ("test the multibagger screen"), from the multibagger research report; no schedule change
+    forward_tests_updated: none (no forward tests yet)
+    rounds:
+      - round: 21
+        idea: "Multibagger screen: small companies in the top 30% by cash flow/price (French SMALL HiCFP; window would be CALF vs SPMO)"
+        verdict: gate failed on drawdown only (Sharpe 0.72 vs 0.64, above the market, gains in both halves; drawdown -52.1% vs -48.0%); window not run
+        trials: 318 -> 319
+        usage_before: {weekly: 22, five_hour: 1}
+        usage_after: {weekly: 22, five_hour: 2}
+        followup: ungraded window look at the user's request after the gate failed (CALF 9.7%, Sharpe 0.39, -47.6% vs SPMO 20.6%, 0.86, -30.9%; 2017-07 to 2026-09); trials 319 -> 320; backtest_results/round21_window_look.md
+    stopped_because: 1 round asked for
+    problems: a first download used a wrong French file name and saved a 404 page as research/data/french/6_Portfolios_ME_CFP_CSV.zip (not deleted, per the no-delete rule; safe to remove)
+  - date: 2026-10-02
+    note: one-off round at the user's request in chat ("test small cap"), read as small-cap momentum alone (the best small-company row in round 21); no schedule change
+    forward_tests_updated: none (no forward tests yet)
+    rounds:
+      - round: 22
+        idea: "Small-cap momentum held alone, gated on Ken French developed ex-US and emerging data (US 1927-2015 already seen in round 16); window would be DWAS vs SPMO"
+        verdict: gate failed on drawdown only, by 0.1 point (developed ex-US Sharpe 0.66 vs 0.34, gains +0.28 and +0.34; drawdown -53.7% vs -53.6%; emerging 0.61 vs 0.48); window not run
+        trials: 320 -> 321
+        usage_before: {weekly: 23, five_hour: 3}
+        usage_after: {weekly: 23, five_hour: 3}
+        followup_look: ungraded window look at the user's request (DWAS 10.6%, Sharpe 0.43, -46.2% (-40.1% without a suspect 2020-03-18 close) vs SPMO 19.1%, 0.85, -30.9%; 2015-10 to 2026-09); trials 321 -> 322; backtest_results/round22_window_look.md
+        followup: forward test started at the user's request although the gate failed (research/lab/forward/r22.py; base 2026-10-02 close; checkpoints 2027-10-04 report, 2029-10-02 judged)
+    stopped_because: 1 round asked for
+  - date: 2026-10-02
+    note: one-off round the user picked from a brainstorm in chat ("test the buyback idea"); no schedule change
+    forward_tests_updated: r22 (waiting for Yahoo's 2026-10-02 base close)
+    rounds:
+      - round: 23
+        idea: "Net repurchasers held alone (French Portfolios Formed on NI, '< 0', value-weighted, 1963-2015; window would be PKW vs SPMO)"
+        verdict: "gate failed (Sharpe 0.56 vs 0.54, +0.02 < 0.05; drawdown -48.3% vs -48.0%; above the market, gains in both halves); window not run. Info: top 20% issuers Sharpe 0.12, -71.7%"
+        trials: 322 -> 323
+        usage_before: {weekly: 24, five_hour: 5}
+        usage_after: {weekly: 24, five_hour: 5}
+        followup_look: ungraded window look at the user's request (PKW 12.3%, Sharpe 0.58, -40.9% vs SPMO 19.1%, 0.85, -30.9%, SPY 14.9%, 0.75; 2015-10 to 2026-09); trials 323 -> 324; backtest_results/round23_window_look.md
+    stopped_because: 1 round asked for
+  - date: 2026-10-02
+    note: one-off round the user picked from the brainstorm in chat ("test the spin-off idea"); no schedule change
+    forward_tests_updated: r22 (waiting for Yahoo's 2026-10-02 base close)
+    rounds:
+      - round: 24
+        idea: "Recent spin-offs held alone via CSD (Beacon Spin-off Index until 2016-05-20, then S&P U.S. Spin-Off Index); gate 2007-01 to 2015-09 vs French BIG HiPRIOR; window would be CSD vs SPMO"
+        verdict: gate failed on all four checks (Sharpe 0.35 vs 0.46, market 0.41; drawdown -64.5% vs -48.0%; behind in both halves); window not run
+        trials: 324 -> 325
+        usage_before: {weekly: 24, five_hour: 6}
+        usage_after: {weekly: 24, five_hour: 6}
+        followup_look: ungraded window look at the user's request (CSD 12.2%, Sharpe 0.50, -57.5% vs SPMO 19.1%, 0.85, -30.9%; 2015-10 to 2026-09); trials 325 -> 326; backtest_results/round24_window_look.md
+    stopped_because: 1 round asked for
+  - date: 2026-10-02
+    note: one-off round the user picked from the brainstorm in chat ("test the sell in may idea"); no schedule change
+    forward_tests_updated: r22 (waiting for Yahoo's 2026-10-02 base close)
+    rounds:
+      - round: 25
+        idea: "Sell in May: large-cap momentum Nov-Apr, T-bills May-Oct, 0.3% per switch (French BIG HiPRIOR 1927-2015, after-1998 and developed ex-US checks; window would be SPMO Nov-Apr)"
+        verdict: gate failed on 2 of 5 checks (Sharpe 0.57 vs 0.57 over 1927-2015; 1927-69 gain -0.06). Passed drawdown (-52.1% vs -77.2%), 1999-2015 (+0.06), developed ex-US (+0.10); window not run
+        trials: 326 -> 327
+        usage_before: {weekly: 24, five_hour: 7}
+        usage_after: {weekly: 24, five_hour: 7}
+        followup_look: ungraded window look at the user's request (SPMO Nov-Apr median 6.8%, Sharpe 0.35, -30.9% vs SPMO 19.1%, 0.85, -30.9%; SPMO rose in all 11 May-Oct stretches 2016-2026); trials 327 -> 328; backtest_results/round25_window_look.md
+    stopped_because: 1 round asked for
+  - date: 2026-10-02
+    note: one-off round the user picked from the brainstorm in chat ("test the profitability idea"); no schedule change
+    forward_tests_updated: r22 (waiting for Yahoo's 2026-10-02 base close)
+    rounds:
+      - round: 26
+        idea: "Profitable large companies held alone (French BIG HiOP, 1963-2015; window would be QUAL vs SPMO, MSCI USA Sector Neutral Quality since 2015-09-01)"
+        verdict: "gate failed on 2 of 4 checks (Sharpe 0.45 vs momentum 0.54, behind in both halves; above the market 0.39; drawdown -47.7% vs -48.0%); window not run. Info: large unprofitable 0.25, -72.5%"
+        trials: 328 -> 329
+        usage_before: {weekly: 24, five_hour: 8}
+        usage_after: {weekly: 24, five_hour: 8}
+        followup_look: ungraded window look at the user's request (QUAL 13.9%, Sharpe 0.70, -34.1% vs SPMO 19.1%, 0.85, -30.9%, SPY 14.9%, 0.75; 2015-10 to 2026-09); trials 329 -> 330; backtest_results/round26_window_look.md
+    stopped_because: 1 round asked for
+  - date: 2026-10-02
+    note: one-off round the user picked from the brainstorm in chat ("test the accruals idea"); the brainstorm's last idea; no schedule change
+    forward_tests_updated: r22 (waiting for Yahoo's 2026-10-02 base close)
+    rounds:
+      - round: 27
+        idea: "Low-accrual companies held alone (French Portfolios Formed on Accruals, Lo 20, 1963-2015, plus an after-1996 check; window would be an SEC-built PIT S&P 500 portfolio)"
+        verdict: gate failed on 4 of 5 checks (Sharpe 0.45 vs 0.54; drawdown -55.2% vs -48.0%; behind in both halves and after 1996, 0.41 vs 0.53 with the market at 0.43); window not built or run
+        trials: 330 -> 331
+        usage_before: {weekly: 24, five_hour: 9}
+        usage_after: {weekly: 24, five_hour: 9}
+    stopped_because: 1 round asked for
+  - date: 2026-10-02
+    note: one-off round the user asked for in chat ("test the avoid list idea"); no schedule change
+    forward_tests_updated: r22 (waiting for Yahoo's 2026-10-02 base close)
+    rounds:
+      - round: 28
+        idea: "Avoid list: the market minus the lowest-profitability and highest-investment quartiles (French 32 portfolios ME x OP x INV, value-weighted, 1963-2015); against the universe and large-cap momentum"
+        verdict: gate failed on 1 of 5 checks. Beat the market on all three (Sharpe 0.49 vs 0.39, drawdown -46.1% vs -50.1%, gains +0.07 and +0.14) but not momentum's Sharpe (0.49 vs 0.54); window not built or run
+        trials: 331 -> 332
+        usage_before: {weekly: 24, five_hour: 9}
+        usage_after: {weekly: 24, five_hour: 10}
+        followup_look: ungraded SEC-built window look at the user's request (avoid list 15.0%, Sharpe 0.78, -34.9% vs SPMO 19.1%, 0.85, -30.9%, rebuilt S&P 500 15.2%, 0.77; 2015-10 to 2026-09); same-night fix to the round 6 cap outlier rule (TSLA/AMD/SMCI 2024 caps were overwritten ~9-19x too high); as-run and fixed both kept; trials 332 -> 334; backtest_results/round28_window_look.md
+    stopped_because: 1 round asked for
+    problems: round 6's symmetric cap outlier rule overwrites correct caps of very heavily traded stocks; fixed in research/round28_window.py (rule 'fixed'); round 6 itself was not changed
+  - date: 2026-10-02
+    note: four rounds in a row at the user's request in chat ("run all of them starting with the first and tell me after you finished the 4th"); no schedule change
+    forward_tests_updated: r22 (waiting for Yahoo's 2026-10-02 base close)
+    rounds:
+      - round: 29
+        idea: "Low-volatility stocks held alone (French Portfolios Formed on Variance, Lo 20, 1963-2015; window would be SPLV vs SPMO)"
+        verdict: "gate failed on 2 of 4 checks (Sharpe 0.50 vs momentum 0.54; behind in 1963-89; above the market 0.39; drawdown -42.3% vs -48.0%); window not run. Info: most volatile 20% Sharpe 0.11, -88%"
+        trials: 334 -> 335
+        usage_before: {weekly: 25, five_hour: 13}
+        usage_after: {weekly: 25, five_hour: 13}
+      - round: 30
+        idea: "Only the giants: the largest 10% of companies held alone (French Portfolios Formed on Size, Hi 10, 1927-2015; window would be OEF vs SPMO)"
+        verdict: gate failed on all 4 checks (Sharpe 0.39 vs momentum 0.57 and the market 0.41; drawdown -82.0% vs -77.2%; behind in both halves); window not run
+        trials: 335 -> 336
+        usage_before: {weekly: 25, five_hour: 13}
+        usage_after: {weekly: 25, five_hour: 14}
+      - round: 31
+        idea: "Momentum minus the avoid list: PIT S&P 500 top 100 risk-adjusted 12-1 after dropping bottom-quartile operating profitability and top-quartile asset growth (SEC frames); gate 2010-07 to 2015-09 vs the plain top 100; window would be vs SPMO"
+        verdict: gate failed on 2 of 3 checks (Sharpe 1.08 vs 1.05, +0.03 < 0.05, higher on 5 of 5 schedules; drawdown -19.8% vs -19.0%); window not run
+        trials: 336 -> 337
+        usage_before: {weekly: 25, five_hour: 13}
+        usage_after: {weekly: 25, five_hour: 14}
+      - round: 32
+        idea: "Stocks removed from the S&P 500 in the past 12 months, equal weight (PIT membership, round 11 + round 1 prices); gate 2003-01 to 2015-09 vs the plain top 100; window would be vs SPMO"
+        verdict: gate failed as run (Sharpe 0.12 vs 0.55, drawdown -86.7% vs -54.2%) but uninformative. Only 139 removals recorded 2003-15, and 18% have prices after removal; the portfolio was empty in 67 of 286 months. Window not run
+        trials: 337 -> 338
+        usage_before: {weekly: 25, five_hour: 14}
+        usage_after: {weekly: 25, five_hour: 14}
+    stopped_because: 4 rounds asked for
+    problems: round 32's data (PIT removals before 2007, prices for removed companies) is too thin for a fair test; logged as uninformative
+  - date: 2026-10-02
+    note: one-off round the user picked from a brainstorm in chat ("test the cheap and profitable idea"); no schedule change
+    forward_tests_updated: r22 (waiting for Yahoo's 2026-10-02 base close)
+    rounds:
+      - round: 33
+        idea: "Cheap and profitable large companies: big, top-half B/M x top-half OP (French 32 portfolios ME x BEME x OP, 1963-2015; window would be QVAL vs SPMO)"
+        verdict: "gate failed on 3 of 4 checks (Sharpe 0.56 vs momentum 0.54, +0.02; drawdown -49.0% vs -48.0%; behind in 1989-2015); window not run. Info: cheap-only 0.46, profitable-only 0.43"
+        trials: 338 -> 339
+        usage_before: {weekly: 25, five_hour: 1}
+        usage_after: {weekly: 25, five_hour: 2}
+    stopped_because: 1 round asked for
+  - date: 2026-10-02
+    note: scheduled nightly run (research-lab-nightly), night of 2026-10-02
+    forward_tests_updated: r22 (no completed trading day after the 2026-10-02 base close yet)
+    rounds:
+      - round: 34
+        idea: "Overnight-return momentum: top 100 PIT S&P 500 by risk-adjusted 12-1 close-to-open return, held close to close (Lou-Polk-Skouras)"
+        verdict: "gate failed on drawdown only (Sharpe 0.58 vs 0.52, higher on 5 of 5, gains +0.14/+0.06; drawdown -55.5% vs -54.2%); window not run. Info: intraday signal 0.54; turnover 197% vs 282%"
+        trials: 339 -> 340
+        usage_before: {weekly: 0, five_hour: 0}
+        usage_after: {weekly: 0, five_hour: 3}
+      - round: 35
+        idea: "Turn of the month: momentum (French daily Hi PRIOR) on days -1..+3, T-bills otherwise, 0.3% a month (1927-2015)"
+        verdict: "gate failed on 4 of 5 checks (Sharpe 0.49 vs 0.59 after costs, behind in every period; drawdown -40% vs -84%); window not run. Info: 0.86 before costs; TOM days = 18% of days, 62% of excess return"
+        trials: 340 -> 341
+        usage_before: {weekly: 0, five_hour: 3}
+        usage_after: {weekly: 0, five_hour: 4}
+      - round: 36
+        idea: "Early-stage winners: of the top 200 by risk-adjusted 12-1, the 100 with the lowest 60-13 return (De Bondt-Thaler, Lee-Swaminathan); gate 2006-2015 on joined prices"
+        verdict: "gate failed on all 3 checks (Sharpe 0.39 vs 0.39, drawdown 1.1 pts deeper, -0.11 in 2011-15); window not run. Info: late-stage half 0.45, better on 5 of 5"
+        trials: 341 -> 342
+        usage_before: {weekly: 0, five_hour: 4}
+        usage_after: {weekly: 1, five_hour: 4}
+    stopped_because: 3 rounds done
+  - date: 2026-10-03
+    note: scheduled nightly run (research-lab-nightly), night of 2026-10-03
+    forward_tests_updated: r22 (no completed trading day after the 2026-10-02 base close yet)
+    rounds:
+      - round: 37
+        idea: "VIX-scaled momentum: weight min(1, 20/VIX) on the French Hi PRIOR decile at each month-end, T-bills for the rest (gate 1990-2015; window would be VIX-scaled SPMO)"
+        verdict: "gate failed on one of four checks (Sharpe 0.66 vs 0.61, +0.05; drawdown -39.4% vs -53.0%; gain +0.13 in 2003-15 but -0.01 in 1990-2002); window not run. Info: realized-vol target 0.75, -30.1%, better than the VIX"
+        trials: 342 -> 343
+        usage_before: {weekly: 10, five_hour: 21}
+        usage_after: {weekly: 11, five_hour: 24}
+      - round: 38
+        idea: "Winners on a dip: of the top 200 risk-adjusted 12-1 winners, the 100 with the lowest last-month return (Jegadeesh 1990 reversal inside momentum; gate 2006-2015 PIT S&P 500)"
+        verdict: "gate failed on all 3 checks (Sharpe 0.39 vs 0.39, higher on 0 of 5; drawdown -60.6% vs -54.2%; gain +0.05 in 2006-10 but -0.10 in 2011-15; turnover 736% vs 291%); window not run"
+        trials: 343 -> 344
+        usage_before: {weekly: 11, five_hour: 24}
+        usage_after: {weekly: 11, five_hour: 24}
+      - round: 39
+        idea: "Winners without the lottery tickets: of the top 200 risk-adjusted 12-1 winners, the 100 with the lowest MAX (largest daily return in 21 days; Bali-Cakici-Whitelaw 2011; gate 2006-2015 PIT S&P 500)"
+        verdict: "gate failed on one of three checks (Sharpe 0.43 vs 0.39, +0.04 < 0.05, higher on 5 of 5; drawdown -48.2% vs -54.2%; gain +0.03 / +0.01 by half); window not run. Info: high-MAX half 0.37, -62.8%"
+        trials: 344 -> 345
+        usage_before: {weekly: 11, five_hour: 24}
+        usage_after: {weekly: 11, five_hour: 25}
+    stopped_because: 3 rounds done
+  - date: 2026-10-04
+    note: scheduled nightly run (research-lab-nightly), night of 2026-10-04
+    forward_tests_updated: r22 (no completed trading day after the 2026-10-02 base close yet)
+    rounds: []
+    usage_at_start: {weekly: 51, five_hour: 98}
+    stopped_because: 5-hour limit at 98% (stop is 80%); no round started
+  - date: 2026-10-07
+    note: "scheduled nightly run (research-lab-nightly), night of 2026-10-07; the 5-hour limit read 88% at the start, so the run waited for its reset (05:10 UTC) before round 40; no runs logged for the nights of 2026-10-05 and 2026-10-06"
+    forward_tests_updated: "r22 through 2026-10-07 (3 trading days): DWAS -3.0% vs SPMO -0.2%"
+    usage_at_start: {weekly: 12, five_hour: 88}
+    rounds:
+      - round: 40
+        idea: "Absolute momentum stock by stock: every PIT S&P 500 member whose 12-1 return beats T-bills at 1/N, the rest in T-bills, so exposure = breadth (Moskowitz-Ooi-Pedersen 2012; Lim-Wang-Yao 2018; gate 2006-2015)"
+        verdict: "gate failed on one of three checks (Sharpe 0.60 vs 0.39, higher on 5 of 5; drawdown -18.0% vs -54.2%; gain +0.21 in 2006-10 but -0.04 in 2011-15); window not run. Info: qualifiers fully invested 0.28, -56.3%; equal-weight index 0.46; breadth low 1% on 2009-04-01"
+        trials: 345 -> 346
+        usage_before: {weekly: 13, five_hour: 0}
+        usage_after: {weekly: 16, five_hour: 15}
+      - round: 41
+        idea: "R&D-heavy winners: of the top 200 risk-adjusted 12-1 winners, the 100 with the highest R&D / assets (Chan-Lakonishok-Sougiannis; SEC frames 2008-2014; gate 2010-07 to 2015-09 PIT S&P 500)"
+        verdict: "gate failed on all 3 checks (Sharpe 0.98 vs 1.05, higher on 0 of 5; drawdown -21.8% vs -19.0%; gain -0.10 / -0.04 by half); window not run. Info: low-R&D half 1.12; median 77 of 200 winners report R&D"
+        trials: 346 -> 347
+        usage_before: {weekly: 16, five_hour: 15}
+        usage_after: {weekly: 16, five_hour: 18}
+      - round: 42
+        idea: "Echo momentum: top 100 PIT S&P 500 by risk-adjusted 12-7 return instead of 12-1 (Novy-Marx 2012; gate 2006-2015)"
+        verdict: "gate failed on 2 of 3 checks (Sharpe 0.43 vs 0.39, +0.04 < 0.05, higher on 5 of 5; drawdown -51.7% vs -54.2% passed; gain +0.11 in 2006-10 but -0.08 in 2011-15); window not run. Info: 6-1 alone 0.33"
+        trials: 347 -> 348
+        usage_before: {weekly: 16, five_hour: 18}
+        usage_after: {weekly: 16, five_hour: 19}
+    stopped_because: 3 rounds done
+  - date: 2026-10-08
+    note: scheduled nightly run (research-lab-nightly), night of 2026-10-08 (finished on 2026-10-09)
+    forward_tests_updated: "r22 through 2026-10-08 (4 trading days): DWAS -3.1% vs SPMO -1.6%"
+    usage_at_start: {weekly: 17, five_hour: 0}
+    rounds:
+      - round: 43
+        idea: "Winners about to report earnings: of the top 200 risk-adjusted 12-1 winners, the 100 expected to report soonest by the year-ago 8-K calendar (Frazzini-Lamont 2007; Barber et al. 2013; gate 2006-2015 PIT S&P 500)"
+        verdict: "gate failed on one of three checks (Sharpe 0.46 vs 0.39, higher on 5 of 5; drawdown -52.4% vs -54.2%; gain +0.12 in 2006-10 but -0.03 in 2011-15); window not run. Info: latest reporters 0.38; calendar hit rate 50% vs 14%"
+        trials: 348 -> 349
+        usage_before: {weekly: 17, five_hour: 0}
+        usage_after: {weekly: 28, five_hour: 23}
+      - round: 44
+        idea: "Winners in the spotlight: of the top 200 risk-adjusted 12-1 winners, the 100 with the highest abnormal volume (last 21 days / prior 231; Gervais-Kaniel-Mingelgrin 2001; gate 2006-2015 PIT S&P 500; pre-2013 volume fetched from Yahoo into research/data/round44_volume.pkl)"
+        verdict: "gate failed on all 3 checks (Sharpe 0.37 vs 0.39, higher on 0 of 5; drawdown -59.0% vs -54.2%; gain +0.05 / -0.12 by half; turnover 548%); window not run. Info: quietest 100 0.43, -53.0%"
+        trials: 349 -> 350
+        usage_before: {weekly: 28, five_hour: 23}
+        usage_after: {weekly: 29, five_hour: 0}   # the 5-hour window reset during the round
+      - round: 45
+        idea: "Winners that just raised their dividend: top-200 risk-adjusted 12-1 winners whose latest dividend is >1% above the one a year earlier, filled to 100 by momentum (Benartzi-Michaely-Thaler 1997; gate 2006-2015 PIT S&P 500; Yahoo dividends in research/data/round45_dividends.pkl)"
+        verdict: "gate failed on 2 of 3 checks (Sharpe 0.43 vs 0.39, +0.04 < 0.05, higher on 5 of 5; drawdown -50.5% vs -54.2% passed; gain +0.07 / -0.03 by half); window not run. Info: other 100 0.42, -59.9%; median 96 raisers in the top 200"
+        trials: 350 -> 351
+        usage_before: {weekly: 29, five_hour: 0}
+        usage_after: {weekly: 32, five_hour: 18}
+    stopped_because: 3 rounds done
+  - date: 2026-10-09
+    note: scheduled nightly run (research-lab-nightly), night of 2026-10-09 (finished on 2026-10-10)
+    forward_tests_updated: "r22 through 2026-10-09 (5 trading days): DWAS -1.7% vs SPMO -1.4%"
+    usage_at_start: {weekly: 35, five_hour: 4}
+    rounds:
+      - round: 46
+        idea: "Region rotation of momentum: hold US or developed ex-US large-cap momentum (French BIG HiPRIOR), whichever had the higher 12-month return, 0.3% per switch (Richards 1997; Asness-Liew-Stevens 1997; gate 1991-11 to 2015-09)"
+        verdict: "gate failed on all 3 checks (Sharpe 0.61 vs US 0.62; drawdown -51.4% vs -48.0%; gain -0.10 in 1991-2003, +0.10 in 2003-15); window not run. Info: abroad 42% of months; developed alone 0.36; 50/50 0.52"
+        trials: 351 -> 352
+        usage_before: {weekly: 35, five_hour: 4}
+        usage_after: {weekly: 36, five_hour: 3}   # the 5-hour window reset during the round
+      - round: 47
+        idea: "Step aside when momentum is crowded: winners, or the equal-weight market when the winners' comomentum (52-week FF3 residual correlation) is above its trailing median (Lou-Polk 2022; gate 2006-2015 PIT S&P 500)"
+        verdict: "gate failed on all 3 checks (Sharpe 0.36 vs 0.39, higher on 1 of 5; drawdown -58.5% vs -54.2%; gain -0.01 / -0.08 by half; turnover 359%); window not run. Info: equal-weight market 0.46; winners minus market ~0% crowded vs -0.3% uncrowded. Report-only crash fixed same night by re-rendering from the saved json"
+        trials: 352 -> 353
+        usage_before: {weekly: 36, five_hour: 3}
+        usage_after: {weekly: 36, five_hour: 5}
+      - round: 48
+        idea: "Winners in winning industries: top 100 by risk-adjusted 12-1 among stocks in the top 4 of French's 12 industries by 12-month return (Moskowitz-Grinblatt 1999; SEC SIC codes in research/data/round48_sic.pkl; gate 2006-2015 PIT S&P 500)"
+        verdict: "gate failed on 2 of 3 checks (Sharpe 0.39 vs 0.39, higher on 3 of 5; drawdown -51.9% vs -54.2% passed; gain +0.03 / -0.08 by half); window not run. Info: winners outside the top industries 0.39; ~99 members in the top 4"
+        trials: 353 -> 354
+        usage_before: {weekly: 36, five_hour: 5}
+        usage_after: {weekly: 40, five_hour: 31}
+    stopped_because: 3 rounds done
+  - date: 2026-10-10
+    note: scheduled nightly run (research-lab-nightly), night of 2026-10-10 (finished on 2026-10-11)
+    forward_tests_updated: "r22 through 2026-10-09 (5 trading days, no new day since the last run): DWAS -1.7% vs SPMO -1.4%"
+    usage_at_start: {weekly: 49, five_hour: 52}
+    rounds:
+      - round: 49
+        idea: "Winners that are not issuing stock: of the top 200 risk-adjusted 12-1 winners, the 100 with the lowest 12-month share-count growth (Pontiff-Woodgate 2008; Fama-French 2008; SEC share frames fetched into research/data/round49_frames.pkl; gate 2010-07 to 2015-09 PIT S&P 500)"
+        verdict: "gate PASSED all 3 checks (Sharpe 1.17 vs 1.05, higher on 5 of 5; drawdown -18.9% vs -19.0%; gain +0.06 / +0.18 by half); window run once: failed all 6 checks (Sharpe 0.64 vs SPMO 0.85, 0 of 5 schedules; drawdown -36.4% vs -30.9%). Plain top 100 0.60. Not a pass: no proposal or forward test"
+        trials: 354 -> 356
+        usage_before: {weekly: 49, five_hour: 52}
+        usage_after: {weekly: 53, five_hour: 78}
+    stopped_because: 5-hour limit at 78% after one round (a round used about 26 points; the 80% line would be crossed)
+  - date: 2026-11-14
+    note: scheduled nightly run (research-lab-nightly), night of 2026-11-14
+    forward_tests_updated: "r22 through 2026-11-13 (30 trading days): DWAS -4.8% vs SPMO -13.7% (cumulative since 2026-10-02 base)"
+    usage_at_start: {weekly: 100, five_hour: 2}
+    rounds: []
+    stopped_because: weekly all-models limit at 100% (resets 2026-11-18); no round started
+  - date: 2026-11-15
+    note: scheduled nightly run (research-lab-nightly), night of 2026-11-15
+    forward_tests_updated: "r22 through 2026-11-13 (30 trading days, no new day since the last run): DWAS -4.8% vs SPMO -13.7%"
+    usage_at_start: {weekly: 100, five_hour: 2}
+    rounds: []
+    stopped_because: weekly all-models limit at 100% (resets 2026-11-18); no round started
+# example:
+#  - date: 2026-10-02
+#    rounds:
+#      - round: 12
+#        idea: short description
+#        verdict: gate failed
+#        trials: 309 -> 310
+#        usage_before: {weekly: 21, five_hour: 5}
+#        usage_after: {weekly: 24, five_hour: 14}
+#    stopped_because: 3 rounds done | weekly limit at 75% | ...

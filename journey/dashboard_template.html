@@ -1,0 +1,1040 @@
+<title>Momentum Agent Journey</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a lab notebook for one strategy. Verdict and headline figures first, then the evidence
+   (honest backtest, grade, live account), then the dated log of every change and the open decisions. */
+:root {
+  --plane: #f6f6f3;
+  --surface: #fcfcfb;
+  --ink: #141413;
+  --ink-2: #52514e;
+  --muted: #74726c;
+  --grid: #e6e5df;
+  --axis: #c3c2b7;
+  --line: rgba(20, 20, 19, 0.11);
+  --hover: rgba(42, 120, 214, 0.06);
+  --s1: #2a78d6;  /* the agent */
+  --s2: #eb6834;  /* SPY */
+  --s3: #1baf7a;  /* SPMO */
+  --s4: #eda100;  /* MTUM */
+  --s5: #e87ba4;  /* the Risk x2 mode */
+  --s6: #008300;  /* the Focused mode */
+  --s7: #4a3aa7;  /* Focused, 4 tranches */
+  --s8: #e34948;  /* Risk x2, 4 tranches */
+  --s9: #8a5a2e;  /* Focused, 4 tranches, volatility-sized */
+  --context: #bcbab1;
+  --good: #0ca30c;
+  --warn: #fab219;
+  --crit: #d03b3b;
+  --good-ink: #006300;
+  --crit-ink: #b3261e;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --plane: #0e0e0d; --surface: #1a1a19; --ink: #f3f2ee; --ink-2: #c3c2b7; --muted: #9a988f;
+    --grid: #2c2c2a; --axis: #4a4944; --line: rgba(255, 255, 255, 0.10); --hover: rgba(57, 135, 229, 0.10);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767; --s9: #c79563; --context: #55534d;
+    --good-ink: #3cc23c; --crit-ink: #ff7a70;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --plane: #0e0e0d; --surface: #1a1a19; --ink: #f3f2ee; --ink-2: #c3c2b7; --muted: #9a988f;
+  --grid: #2c2c2a; --axis: #4a4944; --line: rgba(255, 255, 255, 0.10); --hover: rgba(57, 135, 229, 0.10);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767; --s9: #c79563; --context: #55534d;
+  --good-ink: #3cc23c; --crit-ink: #ff7a70;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--plane); color: var(--ink); font: 15px/1.55 var(--sans); }
+.page { max-width: 1120px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 40px); padding-block: 36px 72px; display: grid; gap: 44px; }
+section { display: grid; gap: 16px; min-width: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: -0.005em; }
+h1 { font-size: clamp(30px, 4.4vw, 44px); line-height: 1.08; }
+h2 { font-size: 23px; line-height: 1.2; }
+h3 { font-size: 17px; line-height: 1.3; }
+p { margin: 0; max-width: 70ch; }
+.eyebrow { font: 500 12px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--ink-2); max-width: 72ch; }
+.meta { font: 13px/1.5 var(--mono); color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+.head { display: grid; gap: 10px; }
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.section-head p { color: var(--ink-2); font-size: 14px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; min-width: 0; align-content: start; }
+.stack { display: grid; gap: 16px; min-width: 0; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+
+/* verdict chips: state in form, not just numbers */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13.5px; line-height: 1.35; }
+.chip svg { width: 16px; height: 16px; flex: none; }
+.chip.crit svg { color: var(--crit); } .chip.warn svg { color: var(--warn); } .chip.good svg { color: var(--good); } .chip.info svg { color: var(--muted); }
+.tag { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; font: 500 12px/1.6 var(--mono); color: var(--ink-2); white-space: nowrap; }
+.tag.version { color: var(--ink); }
+
+/* stat tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; display: grid; gap: 4px; align-content: start; }
+.tile .label { font-size: 13px; color: var(--ink-2); }
+.tile .value { font-size: 34px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; }
+.tile .value small { font-size: 18px; font-weight: 500; color: var(--ink-2); }
+.tile .sub { font-size: 13px; color: var(--muted); }
+
+/* charts */
+.chart { position: relative; min-width: 0; }
+.chart svg { display: block; overflow: visible; max-width: 100%; height: auto; }
+.chart:focus-visible { outline: 2px solid var(--s1); outline-offset: 4px; border-radius: 4px; }
+.chart text { fill: var(--muted); font: 12px var(--sans); font-variant-numeric: tabular-nums; }
+.chart text.end { fill: var(--ink-2); font-weight: 500; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend button.lg { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 999px; padding: 2px 9px 2px 7px; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.legend button.lg:hover { border-color: var(--line); }
+.legend button.lg[aria-pressed="false"] { opacity: 0.5; }
+.legend button.lg[aria-pressed="false"] .key { background: var(--axis) !important; }
+.hint { font-size: 12px; color: var(--muted); }
+.key { display: inline-block; width: 16px; height: 2px; border-radius: 1px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.tip { position: absolute; z-index: 5; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.10); padding: 8px 10px; font-size: 13px; min-width: 168px; display: grid; gap: 3px; }
+.tip .when { font: 12px var(--mono); color: var(--muted); margin-bottom: 2px; }
+.tip .row { display: grid; grid-template-columns: 16px auto 1fr; align-items: center; gap: 8px; }
+.tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .row span:last-child { color: var(--ink-2); }
+.chart-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.caption { font-size: 13px; color: var(--muted); max-width: 80ch; }
+button.linkbtn { font: 500 13px var(--sans); color: var(--s1); background: none; border: 0; padding: 4px 0; cursor: pointer; }
+button.linkbtn:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+
+/* horizontal bars (HTML) */
+.bars { display: grid; gap: 10px; }
+.bar-row { display: grid; grid-template-columns: minmax(150px, 260px) 1fr; gap: 14px; align-items: center; padding: 4px 6px; margin: 0 -6px; border-radius: 4px; cursor: default; }
+.bar-row:hover, .bar-row:focus-visible { background: var(--hover); }
+.bar-label { font-size: 13.5px; line-height: 1.35; min-width: 0; }
+.bar-label small { display: block; color: var(--muted); font-size: 12px; }
+.bar-track { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bar { height: 18px; border-radius: 0 4px 4px 0; background: var(--context); flex: none; }
+.bar.hi { background: var(--s1); }
+.bar.hi5 { background: var(--s5); }
+.cmp td:first-child, .cmp th:first-child { color: var(--ink-2); white-space: nowrap; }
+.cmp tr.group td { padding-top: 16px; font: 500 12px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--axis); }
+.cmp th .swatch, .cmp td .swatch { margin-right: 6px; vertical-align: -1px; }
+.livepill { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font: 500 11px/1.7 var(--mono); color: var(--ink); border: 1px solid var(--line); background: var(--plane); }
+.rules { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--ink-2); font-size: 14px; max-width: 80ch; }
+.bar-val { font: 500 13px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 560px) { .bar-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* tables */
+.table-wrap { overflow-x: auto; min-width: 0; }
+.table-wrap.scroll { max-height: 340px; overflow-y: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th { text-align: left; font-weight: 500; color: var(--ink-2); padding: 8px 10px; border-bottom: 1px solid var(--axis); white-space: nowrap; position: sticky; top: 0; background: var(--surface); }
+td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.nowrap { white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+th.num { font-family: var(--sans); }
+.pos { color: var(--good-ink); } .neg { color: var(--crit-ink); }
+.ticker { font: 500 13px var(--mono); }
+
+/* the journey log */
+.log { display: grid; gap: 0; }
+.entry { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px 22px; padding: 18px 0; border-top: 1px solid var(--line); min-width: 0; }
+.entry:first-child { border-top: 0; padding-top: 4px; }
+.entry .when { font: 13px/1.6 var(--mono); color: var(--ink-2); display: grid; gap: 6px; align-content: start; }
+.entry .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.entry .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.entry dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 14px; }
+@media (max-width: 480px) { .entry dl { grid-template-columns: minmax(0, 1fr); } .entry dd { margin-bottom: 6px; } }
+.entry dt { color: var(--muted); }
+.entry dd { margin: 0; color: var(--ink-2); max-width: 72ch; }
+.metric-strip { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 10px 12px; border-radius: 4px; background: var(--plane); font-size: 13px; color: var(--ink-2); }
+.metric-strip b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.metric-strip .lbl { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.files { display: flex; flex-wrap: wrap; gap: 6px; }
+.files code { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 640px) { .entry { grid-template-columns: minmax(0, 1fr); } .entry .when { grid-auto-flow: column; justify-content: start; align-items: center; } }
+
+.backlog { display: grid; gap: 0; }
+.todo { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 22px; padding: 14px 0; border-top: 1px solid var(--line); min-width: 0; }
+.todo:first-child { border-top: 0; padding-top: 2px; }
+.todo .note { color: var(--ink-2); font-size: 14px; }
+.status { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/1.6 var(--mono); color: var(--ink-2); }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.status.progress::before { background: linear-gradient(90deg, var(--muted) 50%, transparent 50%); }
+.status.done::before { background: var(--good); border-color: var(--good); }
+@media (max-width: 640px) { .todo { grid-template-columns: minmax(0, 1fr); } }
+
+.dot-full, .dot-cut { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.dot-full { background: var(--s7); }
+.dot-cut { border: 2px solid var(--s7); }
+.verdict-yes { font-weight: 600; color: var(--good-ink); } .verdict-no { font-weight: 600; color: var(--crit-ink); }
+.exp-table td:first-child { min-width: 230px; }
+.empty { border: 1px dashed var(--axis); border-radius: var(--radius); padding: 18px; color: var(--ink-2); display: grid; gap: 10px; }
+.formula { font-family: var(--mono); font-size: 13px; color: var(--ink); background: var(--plane); padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
+footer { display: grid; gap: 14px; color: var(--ink-2); font-size: 14px; border-top: 1px solid var(--line); padding-top: 24px; }
+footer ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; max-width: 80ch; }
+@media (max-width: 480px) { .card { padding: 14px; } .tile .value { font-size: 30px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="page">
+  <header class="head">
+    <div class="eyebrow">Alpaca paper account · simulated money · not investment advice</div>
+    <h1>Momentum Agent Journey</h1>
+    <p class="lede" id="lede"></p>
+    <p class="meta" id="meta"></p>
+    <div class="chips" id="verdict" aria-label="Current verdict"></div>
+  </header>
+
+  <section aria-labelledby="h-now">
+    <div class="section-head"><h2 id="h-now">Where it stands</h2><p id="now-sub"></p></div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section aria-labelledby="h-modes">
+    <div class="section-head"><h2 id="h-modes">The risk modes side by side</h2><p>Same momentum signal, different risk budgets</p></div>
+    <div class="card" style="display:grid;gap:14px">
+      <div class="table-wrap" id="modes-table"></div>
+      <p class="caption" id="modes-caption"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-luck">
+    <div class="section-head"><h2 id="h-luck">Timing luck: the same rules on different rebalance days</h2><p>Annual return, Jan 2015 to Sep 2026</p></div>
+    <div class="card" style="display:grid;gap:14px">
+      <div class="chart" id="luck"></div>
+      <div class="chart-foot"><p class="caption">Each dot is one run of the same rules with a different rebalance schedule: trading day 1 to 10 of the month for single-portfolio modes, and the 1/6/11/16 schedule shifted by 0 to 4 days for 4-tranche modes. The ringed dot is the schedule the agent would actually use; the tick marks the median. Tranching should pull the dots together.</p>
+        <button class="linkbtn" data-table="luck-table" aria-expanded="false">Show table</button></div>
+      <div class="table-wrap" id="luck-table" hidden></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-claim">
+    <div class="section-head"><h2 id="h-claim">What the backtest claimed vs what it shows</h2>
+      <p id="bars-sub"></p></div>
+    <div class="card"><div class="bars" id="bars"></div></div>
+    <p class="caption" id="bars-caption"></p>
+  </section>
+
+  <section aria-labelledby="h-growth">
+    <div class="section-head"><h2 id="h-growth">Honest backtest vs funds you could have held</h2><p id="growth-sub"></p></div>
+    <div class="card" style="display:grid;gap:14px">
+      <div class="legend" id="growth-legend"></div>
+      <p class="hint">Click a legend item to show or hide its line. Single-rebalance-day versions of the tranched modes start hidden.</p>
+      <div class="chart" id="growth" tabindex="0" aria-label="Growth of $100,000, log scale. Use arrow keys to move through months."></div>
+      <div class="chart-foot"><p class="caption">Log scale, so equal vertical distances are equal percentage moves. Point-in-time S&amp;P 500 + 400 universe, after costs, before tax.</p>
+        <button class="linkbtn" data-table="growth-table" aria-expanded="false">Show table</button></div>
+      <div class="table-wrap scroll" id="growth-table" hidden></div>
+    </div>
+    <div class="card" style="display:grid;gap:14px">
+      <div class="section-head"><h3>Drawdown from the previous high</h3><div class="legend" id="dd-legend"></div></div>
+      <div class="chart" id="dd" tabindex="0" aria-label="Drawdown from the previous high. Use arrow keys to move through months."></div>
+      <div class="chart-foot"><p class="caption">Month-end values; the worst daily drawdowns are in the comparison table.</p>
+        <button class="linkbtn" data-table="dd-table" aria-expanded="false">Show table</button></div>
+      <div class="table-wrap scroll" id="dd-table" hidden></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-wf">
+    <div class="section-head"><h2 id="h-wf">Walk-forward: re-tuned every quarter, traded blind</h2><p id="wf-sub"></p></div>
+    <div class="card" style="display:grid;gap:14px">
+      <div class="legend" id="wf-legend"></div>
+      <div class="chart" id="wf" tabindex="0" aria-label="Walk-forward out-of-sample growth of $100,000. Use arrow keys to move through months."></div>
+      <div class="chart-foot"><p class="caption">Each quarter the parameters (signal mix, hold rank, regime filter) are re-chosen on the previous 12 months, then traded on the next 3 months they never saw. Only those blind months are stitched together.</p>
+        <button class="linkbtn" data-table="wf-table" aria-expanded="false">Show table</button></div>
+      <div class="table-wrap scroll" id="wf-table" hidden></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-exp" id="sec-exp">
+    <div class="section-head"><h2 id="h-exp">Experiments: one change at a time</h2><p id="exp-sub"></p></div>
+    <p class="caption" id="exp-bar"></p>
+    <div class="stack" id="exp-rounds"></div>
+  </section>
+
+  <section aria-labelledby="h-grade">
+    <div class="section-head"><h2 id="h-grade">Grade: skill or luck?</h2><p>How the mandate now judges results</p></div>
+    <div class="stack">
+      <div class="card" style="display:grid;gap:12px">
+        <h3>Against each benchmark (honest backtest)</h3>
+        <div class="table-wrap" id="grade-table"></div>
+        <p class="caption">Information ratio = active return ÷ tracking error. Showing it is not luck at t = 2 takes about <span class="formula">(2 / IR)²</span> years of data.</p>
+      </div>
+      <div class="card" style="display:grid;gap:12px" id="sharpe-card"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-live">
+    <div class="section-head"><h2 id="h-live">Live paper account</h2><p id="live-sub"></p></div>
+    <div class="tiles" id="live-tiles"></div>
+    <div class="card" style="display:grid;gap:14px" id="live-chart-card"></div>
+    <div class="stack">
+      <div class="card" style="display:grid;gap:12px">
+        <div class="section-head"><h3>Holdings</h3><p class="caption" id="hold-sub"></p></div>
+        <div class="table-wrap" id="holdings"></div>
+      </div>
+      <div class="card" style="display:grid;gap:12px" id="exec-card"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-versions">
+    <div class="section-head"><h2 id="h-versions">Version scoreboard</h2><p>Each version's honest backtest, frozen when it was built</p></div>
+    <div class="card"><div class="table-wrap" id="versions"></div></div>
+    <p class="caption">Deflated Sharpe values are as computed when each version was frozen. Its inputs (trial count and cross-trial variance) were corrected on 2026-10-01, so compare versions on CAGR, Sharpe and drawdown, and use the grade section for current deflated values.</p>
+  </section>
+
+  <section aria-labelledby="h-log">
+    <div class="section-head"><h2 id="h-log">Journey log</h2><p>Every change, why it was made, and what it did. Newest first.</p></div>
+    <div class="card"><div class="log" id="log"></div></div>
+  </section>
+
+  <section aria-labelledby="h-next">
+    <div class="section-head"><h2 id="h-next">Open decisions</h2><p>What is waiting on a decision</p></div>
+    <div class="card"><div class="backlog" id="backlog"></div></div>
+  </section>
+
+  <footer>
+    <h3>How this page stays current</h3>
+    <ol>
+      <li>Each change to the strategy, its data or its execution gets an entry in <code>journey/journey.yaml</code>; risk modes and their versions live in <code>risk_modes.yaml</code>.</li>
+      <li><code>python journey.py</code> re-runs the honest backtest of every mode, freezes each new version's numbers, reads the walk-forward results, adds the live paper account, and rebuilds this page.</li>
+      <li>The page is republished to the same link.</li>
+    </ol>
+    <p id="foot-meta" class="meta"></p>
+    <p class="caption">Backtests are simulations: they ignore taxes and use Yahoo Finance prices, and a little survivorship bias remains because acquired or bankrupt companies often have no price history. Nothing here is a recommendation to buy or sell any security.</p>
+  </footer>
+</div>
+
+<script>
+const DATA = /*__JOURNEY_DATA__*/null;
+
+(function () {
+  "use strict";
+  const D = DATA;
+  if (!D) { document.getElementById("lede").textContent = "No data: run journey.py to build this page."; return; }
+  const SVGNS = "http://www.w3.org/2000/svg";
+  // color follows the entity: each mode and fund keeps its color on every chart
+  const SERIES = {
+    standard: { label: "Standard", long: "Standard mode (honest backtest)", color: "var(--s1)" },
+    riskx2: { label: "Risk x2", long: "Risk x2 mode (honest backtest)", color: "var(--s5)" },
+    focused: { label: "Focused", long: "Focused mode (honest backtest)", color: "var(--s6)" },
+    focused_t4: { label: "Focused T4", long: "Focused, 4 tranches (honest backtest)", color: "var(--s7)" },
+    riskx2_t4: { label: "Risk x2 T4", long: "Risk x2, 4 tranches (honest backtest)", color: "var(--s8)" },
+    focused_t4_iv: { label: "Focused T4 vol", long: "Focused, 4 tranches, volatility-sized (honest backtest)", color: "var(--s9)" },
+    SPY: { label: "SPY", long: "SPY (S&P 500)", color: "var(--s2)" },
+    SPMO: { label: "SPMO", long: "SPMO (S&P 500 momentum ETF)", color: "var(--s3)" },
+    MTUM: { label: "MTUM", long: "MTUM (US momentum ETF)", color: "var(--s4)" },
+  };
+
+  // ---------------------------------------------------------------- helpers
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k === "style") e.setAttribute("style", v);
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid == null || kid === false) continue;
+      e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return e;
+  }
+  function sv(tag, attrs) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    return e;
+  }
+  const minus = (s) => s.replace(/^-/, "−");
+  const isNum = (v) => typeof v === "number" && isFinite(v);
+  const pct = (v, d = 1, sign = false) => !isNum(v) ? "–" : minus((sign && v > 0 ? "+" : "") + (v * 100).toFixed(d) + "%");
+  const num = (v, d = 2, sign = false) => !isNum(v) ? "–" : minus((sign && v > 0 ? "+" : "") + v.toFixed(d));
+  const money = (v) => !isNum(v) ? "–" : "$" + Math.round(v).toLocaleString("en-US");
+  const moneyK = (v) => v >= 1e6 ? "$" + (v / 1e6).toFixed(v >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M" : "$" + Math.round(v / 1000) + "k";
+  const dateLong = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const dateMonth = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  const signClass = (v) => !isNum(v) ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "";
+  const ICON = {
+    crit: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    warn: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5l7 12.5H1z" fill="currentColor"/><path d="M8 6v4" stroke="#141413" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r="0.95" fill="#141413"/></svg>',
+    good: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.2 2.2 4.3-4.6" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    info: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.95" fill="currentColor"/></svg>',
+  };
+  function chip(kind, text) {
+    const c = h("span", { class: "chip " + kind });
+    c.innerHTML = ICON[kind];  // static, trusted markup
+    c.append(h("span", { text }));
+    return c;
+  }
+  function table(cols, rows) {
+    const t = h("table");
+    t.append(h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.num ? "num" : null, scope: "col", text: c.label })))));
+    const tb = h("tbody");
+    for (const r of rows) {
+      tb.append(h("tr", {}, cols.map((c) => {
+        const v = c.get(r);
+        const td = h("td", { class: [c.num ? "num" : "", c.cls ? c.cls(r) : ""].join(" ").trim() || null });
+        if (v && v.nodeType) td.append(v); else td.textContent = v == null ? "–" : String(v);
+        return td;
+      })));
+    }
+    t.append(tb);
+    return t;
+  }
+  function legend(el, keys, kind = "line", labels = {}, hidden = null, onToggle = null) {
+    el.textContent = "";
+    for (const k of keys) {
+      const mark = kind === "line" ? h("i", { class: "key", style: "background:" + SERIES[k].color })
+                                   : h("i", { class: "swatch", style: "background:" + SERIES[k].color });
+      const text = labels[k] || SERIES[k].long;
+      if (!hidden) { el.append(h("span", {}, mark, text)); continue; }
+      const b = h("button", { class: "lg", type: "button", "aria-pressed": String(!hidden.has(k)), title: "Show or hide this line" }, mark, text);
+      b.addEventListener("click", () => {
+        if (hidden.has(k)) hidden.delete(k); else hidden.add(k);
+        b.setAttribute("aria-pressed", String(!hidden.has(k)));
+        onToggle();
+      });
+      el.append(b);
+    }
+  }
+
+  // ---------------------------------------------------------------- line chart (SVG)
+  function niceStep(range, target) {
+    const raw = range / target, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const m = raw / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+  }
+  function logTicks(lo, hi) {
+    const base = [1, 1.5, 2, 3, 4, 5, 7.5];
+    let out = [];
+    for (let e = Math.floor(Math.log10(lo)) - 1; e <= Math.ceil(Math.log10(hi)); e++) {
+      for (const b of base) { const v = b * Math.pow(10, e); if (v >= lo && v <= hi) out.push(v); }
+    }
+    while (out.length > 6) out = out.filter((_, i) => i % 2 === 0);
+    return out;
+  }
+  function nearest(points, t) {
+    let lo = 0, hi = points.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (points[mid].t < t) lo = mid; else hi = mid; }
+    return Math.abs(points[lo].t - t) <= Math.abs(points[hi].t - t) ? lo : hi;
+  }
+
+  function lineChart(root, cfg) {
+    const series = cfg.series.map((s) => ({ ...s, pts: s.points.filter((p) => isNum(p[1])).map((p) => ({ iso: p[0], t: Date.parse(p[0] + "T12:00:00"), v: p[1] })) }))
+      .filter((s) => s.pts.length);
+    root.textContent = "";
+    if (!series.length) return;
+    const W = Math.max(root.clientWidth, 200), narrow = W < 560;
+    const plotH = cfg.height || (narrow ? 230 : 300);
+    const m = { l: cfg.yWidth || 54, r: cfg.endLabels ? (narrow ? 58 : 104) : 14, t: 12, b: 30 };
+    const iw = W - m.l - m.r, H = plotH + m.t + m.b;
+    const all = series.flatMap((s) => s.pts);
+    const t0 = Math.min(...all.map((p) => p.t)), t1 = Math.max(...all.map((p) => p.t));
+    let v0 = Math.min(...all.map((p) => p.v)), v1 = Math.max(...all.map((p) => p.v));
+    if (cfg.zeroTop) v1 = 0;
+    const f = cfg.log ? Math.log : (v) => v;
+    const span = f(v1) - f(v0) || Math.abs(f(v1)) * 0.1 || 1;
+    const F0 = f(v0) - span * 0.06, F1 = cfg.zeroTop ? f(v1) : f(v1) + span * 0.06;
+    const X = (t) => m.l + (t1 === t0 ? iw / 2 : ((t - t0) / (t1 - t0)) * iw);
+    const Y = (v) => m.t + (1 - (f(v) - F0) / (F1 - F0)) * plotH;
+    const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": cfg.label || "" });
+
+    // y grid and ticks
+    const lo = cfg.log ? Math.exp(F0) : F0, hi = cfg.log ? Math.exp(F1) : F1;
+    let ticks;
+    if (cfg.log) ticks = logTicks(lo, hi);
+    else { const st = niceStep(hi - lo, narrow ? 4 : 5); ticks = []; for (let v = Math.ceil(lo / st) * st; v <= hi + 1e-9; v += st) ticks.push(+v.toFixed(10)); }
+    for (const v of ticks) {
+      const y = Y(v);
+      svg.append(sv("line", { x1: m.l, x2: m.l + iw, y1: y, y2: y, stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+      const tx = sv("text", { x: m.l - 8, y: y + 4, "text-anchor": "end" });
+      tx.textContent = cfg.yFmt(v);
+      svg.append(tx);
+    }
+    // x ticks: January of each year (or months for short spans)
+    const yearsSpan = (t1 - t0) / (365.25 * 864e5);
+    const xt = [];
+    if (yearsSpan >= 2) {
+      const step = W < 420 ? 3 : narrow ? 2 : 1;
+      for (let y = new Date(t0).getFullYear() + 1; y <= new Date(t1).getFullYear(); y += step) xt.push({ t: Date.parse(y + "-01-01T12:00:00"), label: String(y) });
+    } else {
+      const seen = new Set();
+      for (const p of series[0].pts) { const k = p.iso.slice(0, 7); if (!seen.has(k)) { seen.add(k); xt.push({ t: p.t, label: dateLong(p.iso).replace(/,? \d{4}$/, "") }); } }
+      if (xt.length > 8) xt.splice(0, xt.length, ...xt.filter((_, i) => i % Math.ceil(xt.length / 6) === 0));
+    }
+    svg.append(sv("line", { x1: m.l, x2: m.l + iw, y1: m.t + plotH, y2: m.t + plotH, stroke: "var(--axis)", "stroke-width": 1 }));
+    for (const x of xt) {
+      if (x.t < t0 || x.t > t1) continue;
+      const tx = sv("text", { x: X(x.t), y: m.t + plotH + 19, "text-anchor": "middle" });
+      tx.textContent = x.label;
+      svg.append(tx);
+    }
+    // series (the highlighted one is drawn last, on top)
+    const tops = [].concat(cfg.top || []);
+    const order = [...series].sort((a, b) => tops.indexOf(a.key) - tops.indexOf(b.key));
+    for (const s of order) {
+      if (cfg.area && s.key === tops[tops.length - 1]) {
+        const base = cfg.zeroTop ? Y(0) : m.t + plotH;
+        const d = "M" + s.pts.map((p) => X(p.t).toFixed(1) + "," + Y(p.v).toFixed(1)).join("L") + `L${X(s.pts[s.pts.length - 1].t).toFixed(1)},${base}L${X(s.pts[0].t).toFixed(1)},${base}Z`;
+        svg.append(sv("path", { d, fill: s.color, "fill-opacity": 0.1, stroke: "none" }));
+      }
+      const d = s.pts.length === 1 ? "" : "M" + s.pts.map((p) => X(p.t).toFixed(1) + "," + Y(p.v).toFixed(1)).join("L");
+      if (d) svg.append(sv("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
+    // end markers and direct labels (leader lines when labels must move apart)
+    if (cfg.endLabels) {
+      const ends = series.map((s) => { const p = s.pts[s.pts.length - 1]; return { s, x: X(p.t), y: Y(p.v), v: p.v, ly: Y(p.v) }; })
+        .sort((a, b) => a.y - b.y);
+      const gap = 15;
+      for (let i = 1; i < ends.length; i++) if (ends[i].ly - ends[i - 1].ly < gap) ends[i].ly = ends[i - 1].ly + gap;
+      const overflow = ends.length ? ends[ends.length - 1].ly - (m.t + plotH) : 0;
+      if (overflow > 0) for (const e of ends) e.ly -= overflow;
+      for (const e of ends) {
+        const lx = e.x + 12;
+        if (Math.abs(e.ly - e.y) > 2) svg.append(sv("polyline", { points: `${e.x + 5},${e.y} ${e.x + 9},${e.ly} ${lx - 2},${e.ly}`, fill: "none", stroke: "var(--axis)", "stroke-width": 1 }));
+        svg.append(sv("circle", { cx: e.x, cy: e.y, r: 4, fill: e.s.color, stroke: "var(--surface)", "stroke-width": 2 }));
+        const tx = sv("text", { x: lx, y: e.ly + 4, class: "end" });
+        tx.textContent = narrow ? e.s.label : `${e.s.label} ${cfg.endFmt ? cfg.endFmt(e.v) : cfg.yFmt(e.v)}`;
+        svg.append(tx);
+      }
+    }
+    // hover / keyboard layer: crosshair snaps to the nearest date, one tooltip lists every series
+    const cross = sv("line", { y1: m.t, y2: m.t + plotH, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+    const dots = series.map((s) => sv("circle", { r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }));
+    svg.append(cross, ...dots);
+    const hit = sv("rect", { x: m.l, y: m.t, width: iw, height: plotH, fill: "transparent" });
+    svg.append(hit);
+    root.append(svg);
+    const tip = h("div", { class: "tip", hidden: true, role: "status" });
+    root.append(tip);
+    const ref = series[0].pts;
+    let cur = -1;
+    function show(i) {
+      cur = Math.max(0, Math.min(ref.length - 1, i));
+      const t = ref[cur].t, x = X(t);
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+      tip.textContent = "";
+      tip.append(h("div", { class: "when", text: cfg.tipDate ? cfg.tipDate(ref[cur].iso) : dateMonth(ref[cur].iso) }));
+      const rows = series.map((s, k) => { const p = s.pts[nearest(s.pts, t)]; return { s, k, p }; }).sort((a, b) => b.p.v - a.p.v);
+      for (const r of rows) {
+        dots[r.k].setAttribute("cx", X(r.p.t)); dots[r.k].setAttribute("cy", Y(r.p.v)); dots[r.k].setAttribute("visibility", "visible");
+        tip.append(h("div", { class: "row" }, h("i", { class: "key", style: "background:" + r.s.color }), h("b", { text: (cfg.tipFmt || cfg.yFmt)(r.p.v) }), h("span", { text: r.s.label })));
+      }
+      tip.hidden = false;
+      const tw = tip.offsetWidth;
+      tip.style.left = (x + 14 + tw > W ? x - 14 - tw : x + 14) + "px";
+      tip.style.top = m.t + 4 + "px";
+    }
+    function hide() { tip.hidden = true; cross.setAttribute("visibility", "hidden"); dots.forEach((d) => d.setAttribute("visibility", "hidden")); }
+    hit.addEventListener("pointermove", (ev) => {
+      const box = svg.getBoundingClientRect();
+      const x = ((ev.clientX - box.left) / box.width) * W;
+      const t = t0 + ((x - m.l) / iw) * (t1 - t0);
+      show(nearest(ref, t));
+    });
+    hit.addEventListener("pointerleave", hide);
+    root.onkeydown = (ev) => {
+      if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") { ev.preventDefault(); show((cur < 0 ? ref.length - 1 : cur) + (ev.key === "ArrowRight" ? 1 : -1)); }
+      if (ev.key === "Escape") hide();
+    };
+    root.onfocus = () => show(cur < 0 ? ref.length - 1 : cur);
+    root.onblur = hide;
+  }
+
+  function seriesTable(el, keys, data, fmt) {
+    const dates = data[keys[0]].map((p) => p[0]);
+    const look = Object.fromEntries(keys.map((k) => [k, Object.fromEntries(data[k].map((p) => [p[0], p[1]]))]));
+    const rows = dates.map((d) => ({ d, ...Object.fromEntries(keys.map((k) => [k, look[k][d]])) })).reverse();
+    el.textContent = "";
+    el.append(table([{ label: "Month end", get: (r) => r.d }, ...keys.map((k) => ({ label: SERIES[k].label, num: true, get: (r) => fmt(r[k]) }))], rows));
+  }
+
+  // ---------------------------------------------------------------- page sections
+  const M = D.modes, LIVE = D.live_mode, live = D.live;
+  const MODE_KEYS = Object.keys(M);
+  const lm = M[LIVE], lg = lm.grade, lp = lm.perf, BP = D.bench_perf;
+  const other = MODE_KEYS.filter((k) => k !== LIVE);
+  const spanTxt = `${dateMonth(D.span[0])} to ${dateMonth(D.span[1])}`;
+  const modeName = (k) => `${M[k].info.label} (${M[k].info.version})`;
+  const swatch = (k) => h("i", { class: "swatch", style: "background:" + SERIES[k].color });
+
+  document.getElementById("lede").textContent =
+    `A rules-based momentum strategy (${D.strategy}) that trades an Alpaca paper account in one of ${MODE_KEYS.length} risk modes. ` +
+    `This page tracks every change to it and what the honest evidence says after each one.`;
+  document.getElementById("meta").textContent =
+    `paper account trades: ${modeName(LIVE)}` + (other.length ? ` · also tested: ${other.map(modeName).join(", ")}` : "") + ` · built ${D.built}`;
+  document.getElementById("foot-meta").textContent = `Built ${D.built} from journey/journey.yaml, risk_modes.yaml, backtest_results and broker_state.`;
+
+  // verdict: the live mode first, then what the other modes show
+  const verdict = document.getElementById("verdict");
+  for (const b of ["SPY", "SPMO"]) {
+    const a = lg.vs[b];
+    if (!a) continue;
+    if (!isNum(a.ir) || a.ir <= 0.05) verdict.append(chip("crit", `${M[LIVE].info.label}: no edge vs ${b} in the honest backtest (information ratio ${num(a.ir, 2, true)})`));
+    else if (a.years_needed > 10) verdict.append(chip("warn", `${M[LIVE].info.label}: edge vs ${b} unproven (~${Math.round(a.years_needed)} years of data needed)`));
+    else verdict.append(chip("good", `${M[LIVE].info.label}: edge vs ${b}, information ratio ${num(a.ir)}`));
+  }
+  if (isNum(lg.sharpe.dsr)) verdict.append(chip(lg.sharpe.dsr >= 0.95 ? "good" : "warn", `Deflated Sharpe ${pct(lg.sharpe.dsr, 0)} after ${D.trials.count} variants (bar: 95%)`));
+  for (const k of other) {
+    const p = M[k].perf, rk = D.robustness && D.robustness[k];
+    const med = rk && isNum(rk["CAGR median"]) && Math.abs(rk["CAGR median"] - p.CAGR) > 0.02 ? ` (median across rebalance days ${pct(rk["CAGR median"])})` : "";
+    verdict.append(chip("info", `${M[k].info.label} (not live): ${pct(p.CAGR)}/yr${med} vs ${pct(lp.CAGR)}, max drawdown ${pct(p["Max drawdown"], 0)} vs ${pct(lp["Max drawdown"], 0)}`));
+  }
+  if (live) verdict.append(chip("info", `Live record: ${live.days} trading day${live.days === 1 ? "" : "s"}; judging needs about ${D.mandate.min_years} years`));
+  if (live && live.execution && isNum(live.execution.vs_close) && live.execution.vs_close > 2 * live.cost_budget)
+    verdict.append(chip("warn", `Fills cost ${pct(live.execution.vs_close, 2, true)} vs the backtest's ${pct(live.cost_budget, 2)} budget (${live.execution.n} fills)`));
+
+  // tiles: the mode the account trades
+  document.getElementById("now-sub").textContent = `${modeName(LIVE)}, honest backtest, ${spanTxt}`;
+  const tile = (label, value, sub, small) => h("div", { class: "tile" }, h("div", { class: "label", text: label }),
+    h("div", { class: "value" }, value, small ? h("small", { text: small }) : null), h("div", { class: "sub", text: sub }));
+  document.getElementById("tiles").append(
+    tile("Annual return (CAGR)", pct(lp.CAGR), `SPY ${pct(BP.SPY.CAGR)} · SPMO ${pct(BP.SPMO.CAGR)} · MTUM ${pct(BP.MTUM.CAGR)}`),
+    tile("Sharpe ratio", num(lg.sharpe.sharpe), `SPY ${num(BP.SPY.Sharpe)} · t = ${num(lg.sharpe.t)} over ${lg.years.toFixed(1)} years`, ` ± ${num(lg.sharpe.se)}`),
+    tile("Worst drawdown", pct(lp["Max drawdown"]), `SPY ${pct(BP.SPY["Max drawdown"])} · volatility ${pct(lp.Volatility, 0)} vs ${pct(BP.SPY.Volatility, 0)}`),
+    live ? tile("Live paper equity", money(live.equity), `${pct(live.return, 2, true)} since ${dateLong(live.start)} · SPY ${pct(live.vs.SPY, 2, true)}`) : null,
+  );
+
+  // Standard vs Risk x2 side by side
+  const R = D.robustness;
+  const range = (k, metric, f) => (R && R[k] ? `${f(R[k][metric + " min"])} to ${f(R[k][metric + " max"])}` : "–");
+  const ladder = (r) => r.ladder.map((x) => pct(-x, 0)).join(" / ");
+  const cols = [...MODE_KEYS, "SPY", "SPMO"];
+  const head = h("tr", {}, h("th", { scope: "col", text: "" }), cols.map((k) => h("th", { scope: "col", class: "num" },
+    MODE_KEYS.includes(k) ? swatch(k) : null, MODE_KEYS.includes(k) ? M[k].info.label : k,
+    k === LIVE ? h("span", { class: "livepill", text: "live" }) : null)));
+  const wf = (k) => M[k].walkforward;
+  const rows = [
+    ["group", "Rules"],
+    ["Version", (k) => M[k].info.version],
+    ["Maximum drawdown limit", (k) => pct(M[k].rules.max_drawdown, 0)],
+    ["Drawdown ladder (review / cut to 75% / halt)", (k) => ladder(M[k].rules)],
+    ["Stop-loss / trailing stop", (k) => `${pct(-M[k].rules.stop_loss, 0)} / ${pct(-M[k].rules.trailing_stop, 0)}`],
+    ["Positions per tranche (target)", (k) => `${M[k].rules.positions[0]}–${M[k].rules.positions[1]} (${M[k].rules.target_positions})`],
+    ["Tranches (rebalance days)", (k) => (M[k].rules.tranche_days.length > 1 ? `${M[k].rules.tranche_days.length} (days ${M[k].rules.tranche_days.join(", ")})` : "1 (day 1)")],
+    ["Largest position / sector", (k) => `${pct(M[k].rules.max_weight, 0)} / ${pct(M[k].rules.sector_max, 0)}`],
+    ["Invested when SPY < 200-day average", (k) => pct(M[k].rules.risk_off_invested, 0)],
+    ["group", `Honest backtest on the live schedule (first trading day of the month), ${spanTxt}`],
+    ["Annual return (CAGR)", (k) => pct(M[k].perf.CAGR), (b) => pct(BP[b].CAGR) + (b === "SPMO" ? "*" : "")],
+    ["Volatility", (k) => pct(M[k].perf.Volatility), (b) => pct(BP[b].Volatility)],
+    ["Sharpe ratio", (k) => `${num(M[k].grade.sharpe.sharpe)} ± ${num(M[k].grade.sharpe.se)}`, (b) => num(BP[b].Sharpe)],
+    ["Deflated Sharpe", (k) => pct(M[k].grade.sharpe.dsr, 0), () => "–"],
+    ["Worst drawdown", (k) => pct(M[k].perf["Max drawdown"]), (b) => pct(BP[b]["Max drawdown"])],
+    ["Worst month", (k) => pct(M[k].perf["Worst month"]), (b) => pct(BP[b]["Worst month"])],
+    ["group", "Same rules on different rebalance schedules (timing luck)"],
+    ["Median CAGR (range)", (k) => (R && R[k] ? `${pct(R[k]["CAGR median"])} (${range(k, "CAGR", (v) => pct(v))})` : "–"), () => "–"],
+    ["Median Sharpe (range)", (k) => (R && R[k] ? `${num(R[k]["Sharpe median"])} (${range(k, "Sharpe", (v) => num(v))})` : "–"), () => "–"],
+    ["Median worst drawdown", (k) => (R && R[k] ? pct(R[k]["Max drawdown median"]) : "–"), () => "–"],
+    ["Better than Standard (CAGR / Sharpe)", (k) => (R && R.vs_standard && R.vs_standard[k] ? `${R.vs_standard[k].cagr_higher_in} / ${R.vs_standard[k].sharpe_higher_in} of ${R.vs_standard[k].runs} schedules` : "–"), () => "–"],
+    ["group", "Trading"],
+    ["Turnover per year", (k) => pct(M[k].turnover, 0), () => "–"],
+    ["Average positions held", (k) => num(M[k].avg_positions, 1), () => "–"],
+    ["group", wf(LIVE) ? `Walk-forward, ${dateMonth(wf(LIVE).span[0])} to ${dateMonth(wf(LIVE).span[1])}` : "Walk-forward"],
+    ["Annual return (CAGR)", (k) => (wf(k) ? pct(wf(k).oos.CAGR) : "–"), (b) => (b === "SPY" && wf(LIVE) ? pct(wf(LIVE).spy.CAGR) : "–")],
+    ["Sharpe ratio", (k) => (wf(k) ? num(wf(k).oos.Sharpe) : "–"), (b) => (b === "SPY" && wf(LIVE) ? num(wf(LIVE).spy.Sharpe) : "–")],
+    ["Worst drawdown", (k) => (wf(k) ? pct(wf(k).oos["Max drawdown"]) : "–"), (b) => (b === "SPY" && wf(LIVE) ? pct(wf(LIVE).spy["Max drawdown"]) : "–")],
+    ["Quarters beating SPY", (k) => (wf(k) ? `${wf(k).beat_spy} of ${wf(k).folds}` : "–"), () => "–"],
+    ["Best / worst quarter", (k) => (wf(k) ? `${pct(wf(k).best, 0, true)} / ${pct(wf(k).worst, 0)}` : "–"), () => "–"],
+    ["Same rules without re-tuning (CAGR)", (k) => (wf(k) && wf(k).fixed ? pct(wf(k).fixed.CAGR) : "–"), () => "–"],
+  ];
+  const mt = h("table", { class: "cmp" }, h("thead", {}, head));
+  const tb = h("tbody");
+  for (const r of rows) {
+    if (r[0] === "group") { tb.append(h("tr", { class: "group" }, h("td", { colspan: cols.length + 1, text: r[1] }))); continue; }
+    tb.append(h("tr", {}, h("td", { text: r[0] }), cols.map((k) => h("td", { class: "num",
+      text: MODE_KEYS.includes(k) ? r[1](k) : (r[2] ? r[2](k) : "–") }))));
+  }
+  mt.append(tb);
+  document.getElementById("modes-table").append(mt);
+  const ratio = (a, b) => (isNum(a) && isNum(b) && b !== 0 ? (a / b).toFixed(1) + "×" : "–");
+  const capParts = other.map((k) => {
+    const v = R && R.vs_standard && R.vs_standard[k];
+    const live1 = R && R[k] ? R[k]["CAGR live schedule"] : null, med = R && R[k] ? R[k]["CAGR median"] : null;
+    return `${M[k].info.label}: volatility ${ratio(M[k].perf.Volatility, lp.Volatility)} and worst drawdown ${ratio(M[k].perf["Max drawdown"], lp["Max drawdown"])} of ${M[LIVE].info.label}'s` +
+      (v ? `; it beat ${M[LIVE].info.label} on ${v.cagr_higher_in} of ${v.runs} rebalance schedules` : "") +
+      (isNum(live1) && isNum(med) && Math.abs(live1 - med) > 0.02 ? `; on the live schedule it made ${pct(live1)} vs a ${pct(med)} median, so its result depends heavily on timing` : "") + ".";
+  });
+  document.getElementById("modes-caption").textContent = capParts.join(" ") + ` * SPMO starts ${dateMonth(BP.SPMO.from)}.`;
+
+  // claimed vs honest bars (emphasis: the two modes in their colors, everything else gray)
+  document.getElementById("bars-sub").textContent = `Annual return, ${spanTxt}`;
+  const items = [
+    { label: `${M.standard.info.label} as first built`, sub: "today's index members back-filled (look-ahead bias)", v: D.biased_perf.CAGR },
+    ...MODE_KEYS.map((k) => ({ label: `${M[k].info.label}, honest`, sub: `${M[k].info.version} · live rebalance schedule`, v: M[k].perf.CAGR, color: SERIES[k].color })),
+    { label: "SPY", sub: "S&P 500", v: BP.SPY.CAGR },
+    { label: "SPMO", sub: `S&P 500 momentum ETF (from ${dateMonth(BP.SPMO.from)})`, v: BP.SPMO.CAGR },
+    { label: "MTUM", sub: "US momentum ETF", v: BP.MTUM.CAGR },
+    { label: "RSP", sub: "equal-weight S&P 500", v: BP.RSP.CAGR },
+  ];
+  const vmax = Math.max(...items.map((i) => i.v)) * 1.12;
+  const bars = document.getElementById("bars");
+  for (const it of items) {
+    const w = Math.max(0, it.v) / vmax * 100;
+    bars.append(h("div", { class: "bar-row", tabindex: 0, title: `${it.label}: ${pct(it.v)} a year` },
+      h("div", { class: "bar-label" }, it.label, h("small", { text: it.sub })),
+      h("div", { class: "bar-track" }, h("div", { class: "bar", style: `width:${w.toFixed(2)}%` + (it.color ? `;background:${it.color}` : "") }), h("span", { class: "bar-val", text: pct(it.v) }))));
+  }
+  document.getElementById("bars-caption").textContent =
+    `Same costs and data, ${spanTxt}. The first bar is the original backtest: it was allowed to buy future index members before they joined, which planted future winners in the past.`;
+
+  // charts: legend items toggle lines; single-day versions of tranched modes start hidden to keep charts readable
+  const gkeys = [...MODE_KEYS, "SPY", "SPMO", "MTUM"].filter((k) => D.growth[k]);
+  const dkeys = [...MODE_KEYS, "SPY"].filter((k) => D.drawdown[k]);
+  const wkeys = MODE_KEYS.filter((k) => wf(k));
+  const superseded = MODE_KEYS.filter((k) => MODE_KEYS.includes(k + "_t4"));
+  const hidden = { growth: new Set([...superseded, "MTUM"]), dd: new Set(superseded), wf: new Set(superseded) };
+  document.getElementById("growth-sub").textContent = `Growth of $100,000 since ${dateLong(D.growth_start)} (SPMO's first month)`;
+  const wfData = {};
+  for (const k of wkeys) wfData[k] = wf(k).curve;
+  if (wkeys.length) wfData.SPY = wf(wkeys[0]).spy_curve;
+  const wfKeys = [...wkeys, "SPY"].filter((k) => wfData[k]);
+  legend(document.getElementById("growth-legend"), gkeys, "line", {}, hidden.growth, () => drawCharts());
+  legend(document.getElementById("dd-legend"), dkeys, "line", {}, hidden.dd, () => drawCharts());
+  legend(document.getElementById("wf-legend"), wfKeys, "line",
+    Object.fromEntries(wkeys.map((k) => [k, `${M[k].info.label} (walk-forward)`])), hidden.wf, () => drawCharts());
+  if (wkeys.length) document.getElementById("wf-sub").textContent = `Growth of $100,000, out-of-sample, ${dateMonth(wf(wkeys[0]).span[0])} to ${dateMonth(wf(wkeys[0]).span[1])}`;
+  const tops = MODE_KEYS.slice().reverse();
+  function drawCharts() {
+    lineChart(document.getElementById("growth"), {
+      series: gkeys.filter((k) => !hidden.growth.has(k)).map((k) => ({ key: k, label: SERIES[k].label, color: SERIES[k].color, points: D.growth[k] })),
+      log: true, top: tops, endLabels: true, yFmt: moneyK, tipFmt: money, label: "Growth of $100,000 on a log scale",
+    });
+    lineChart(document.getElementById("dd"), {
+      series: dkeys.filter((k) => !hidden.dd.has(k)).map((k) => ({ key: k, label: SERIES[k].label, color: SERIES[k].color, points: D.drawdown[k] })),
+      zeroTop: true, top: tops, endLabels: false, height: 190,
+      yFmt: (v) => (v === 0 ? "0%" : minus(Math.round(v) + "%")), tipFmt: (v) => minus(v.toFixed(1) + "%"), label: "Drawdown from the previous high",
+    });
+    if (wkeys.length) lineChart(document.getElementById("wf"), {
+      series: wfKeys.filter((k) => !hidden.wf.has(k)).map((k) => ({ key: k, label: SERIES[k].label, color: SERIES[k].color, points: wfData[k] })),
+      log: true, top: tops, endLabels: true, yFmt: moneyK, tipFmt: money, label: "Walk-forward out-of-sample growth",
+    });
+    stripChart(document.getElementById("luck"));
+    for (const c of expCharts) expDots(c.root, c.ex, c.vs);
+    if (live && live.days >= 5) drawLive();
+  }
+
+  // timing luck: every schedule each mode was run on, one dot per run
+  const RUNS = D.robustness_runs || [];
+  const luckModes = MODE_KEYS.filter((k) => RUNS.some((r) => r.mode === k));
+  function stripChart(root) {
+    root.textContent = "";
+    if (!luckModes.length) return;
+    const W = Math.max(root.clientWidth, 200), narrow = W < 560;
+    const m = { l: narrow ? 92 : 170, r: 18, t: 6, b: 30 }, rowH = 36;
+    const iw = W - m.l - m.r, H = m.t + rowH * luckModes.length + m.b;
+    const vals = RUNS.filter((r) => luckModes.includes(r.mode)).map((r) => r.CAGR);
+    const st = niceStep(Math.max(...vals) - Math.min(...vals), narrow ? 3 : 6);
+    const lo = Math.floor(Math.min(...vals) / st) * st, hi = Math.ceil(Math.max(...vals) / st) * st;
+    const X = (v) => m.l + ((v - lo) / (hi - lo)) * iw;
+    const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Annual return of each mode on every rebalance schedule tested" });
+    for (let v = lo; v <= hi + 1e-9; v += st) {
+      svg.append(sv("line", { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b, stroke: "var(--grid)", "stroke-width": 1 }));
+      const tx = sv("text", { x: X(v), y: H - m.b + 18, "text-anchor": "middle" });
+      tx.textContent = pct(v, 0);
+      svg.append(tx);
+    }
+    const tip = h("div", { class: "tip", hidden: true, role: "status" });
+    luckModes.forEach((k, row) => {
+      const y = m.t + rowH * row + rowH / 2;
+      const runs = RUNS.filter((r) => r.mode === k);
+      const cs = runs.map((r) => r.CAGR).sort((a, b) => a - b);
+      const med = cs.length % 2 ? cs[(cs.length - 1) / 2] : (cs[cs.length / 2 - 1] + cs[cs.length / 2]) / 2;
+      const lab = sv("text", { x: m.l - 10, y: y + 4, "text-anchor": "end", class: "end" });
+      lab.textContent = narrow ? SERIES[k].label : M[k].info.label;
+      svg.append(lab);
+      svg.append(sv("line", { x1: X(cs[0]), x2: X(cs[cs.length - 1]), y1: y, y2: y, stroke: "var(--axis)", "stroke-width": 2, "stroke-linecap": "round" }));
+      svg.append(sv("line", { x1: X(med), x2: X(med), y1: y - 9, y2: y + 9, stroke: "var(--ink-2)", "stroke-width": 1.5 }));
+      runs.slice().sort((a, b) => (a.k === 1) - (b.k === 1)).forEach((r) => {
+        const live1 = r.k === 1;
+        const dot = sv("circle", { cx: X(r.CAGR), cy: y, r: live1 ? 6 : 4.5, fill: SERIES[k].color,
+          stroke: live1 ? "var(--ink)" : "var(--surface)", "stroke-width": live1 ? 2 : 1.5 });
+        const hit = sv("circle", { cx: X(r.CAGR), cy: y, r: 11, fill: "transparent", tabindex: 0 });
+        const show = () => {
+          tip.textContent = "";
+          tip.append(h("div", { class: "when", text: `${M[k].info.label} · rebalance day${r.days.length > 1 ? "s" : ""} ${r.days.join(", ")}${live1 ? " (live schedule)" : ""}` }),
+            h("div", { class: "row" }, h("i", { class: "key", style: "background:" + SERIES[k].color }), h("b", { text: pct(r.CAGR) + " a year" }), h("span", { text: `Sharpe ${num(r.Sharpe)}` })),
+            h("div", { class: "row" }, h("i", {}), h("b", { text: pct(r["Max drawdown"]) }), h("span", { text: "worst drawdown" })));
+          tip.hidden = false;
+          const x = X(r.CAGR), tw = tip.offsetWidth;
+          tip.style.left = (x + 14 + tw > W ? x - 14 - tw : x + 14) + "px";
+          tip.style.top = Math.max(0, y - 30) + "px";
+        };
+        hit.addEventListener("pointerenter", show);
+        hit.addEventListener("focus", show);
+        hit.addEventListener("pointerleave", () => (tip.hidden = true));
+        hit.addEventListener("blur", () => (tip.hidden = true));
+        svg.append(dot, hit);
+      });
+    });
+    root.append(svg, tip);
+  }
+  if (luckModes.length) {
+    const R2 = D.robustness;
+    document.getElementById("luck-table").append(table([
+      { label: "Mode", get: (r) => h("span", {}, swatch(r.k), M[r.k].info.label) },
+      { label: "Schedules", num: true, get: (r) => R2[r.k].schedules },
+      { label: "Live schedule", num: true, get: (r) => pct(R2[r.k]["CAGR live schedule"]) },
+      { label: "Lowest", num: true, get: (r) => pct(R2[r.k]["CAGR min"]) },
+      { label: "Median", num: true, get: (r) => pct(R2[r.k]["CAGR median"]) },
+      { label: "Highest", num: true, get: (r) => pct(R2[r.k]["CAGR max"]) },
+      { label: "Spread", num: true, get: (r) => pct(R2[r.k]["CAGR spread"]) },
+    ], luckModes.map((k) => ({ k }))));
+  }
+  seriesTable(document.getElementById("growth-table"), gkeys, D.growth, money);
+  seriesTable(document.getElementById("dd-table"), dkeys, D.drawdown, (v) => (isNum(v) ? minus(v.toFixed(1) + "%") : "–"));
+  if (wkeys.length) seriesTable(document.getElementById("wf-table"), [...wkeys, "SPY"].filter((k) => wfData[k]), wfData, money);
+  document.querySelectorAll("button[data-table]").forEach((btn) => btn.addEventListener("click", () => {
+    const el = document.getElementById(btn.dataset.table);
+    el.hidden = !el.hidden;
+    btn.setAttribute("aria-expanded", String(!el.hidden));
+    btn.textContent = el.hidden ? "Show table" : "Hide table";
+  }));
+
+  // experiments: one change at a time, graded on a bar written down before the runs (one card per round, newest first)
+  const EXR = (Array.isArray(D.experiments) ? D.experiments : D.experiments ? [D.experiments] : [])
+    .slice().sort((a, b) => (b.round || 1) - (a.round || 1));
+  const expCharts = [];
+  if (!EXR.length) document.getElementById("sec-exp").hidden = true;
+  else {
+    const baseLabel = (ex) => (M[ex.baseline] ? M[ex.baseline].info.label : ex.baseline);
+    const others = (ex) => Object.keys(ex.variants).filter((k) => k !== ex.baseline);
+    const allV = EXR.flatMap((ex) => others(ex).map((k) => ex.variants[k]));
+    const passes = allV.filter((x) => x.passes), blends = passes.filter((x) => x.window_start);
+    const spmo = BP.SPMO, spmoBetter = blends.length && blends.every((x) => isNum(spmo.Sharpe) && spmo.Sharpe > x.median.full.Sharpe);
+    verdict.append(chip(passes.length > blends.length ? "good" : "info",
+      `Experiments: ${passes.length} of ${allV.length} trials passed the bar set before the runs` +
+      (blends.length ? ` (${blends.length === passes.length ? "all" : blends.length} SPMO-plus-agent blends${spmoBetter ? `; SPMO alone did better, Sharpe ${num(spmo.Sharpe)}` : ""})` : "")));
+    document.getElementById("exp-sub").textContent = `${EXR.length} rounds, each with its bar written down first · prices through ${dateLong(EXR[0].inputs_end)}`;
+    document.getElementById("exp-bar").textContent =
+      `The bar, written in the journey log before each round: higher Sharpe than the baseline on at least 4 of the 5 rebalance schedules, ` +
+      `walk-forward Sharpe not lower, median worst drawdown no deeper, and all three again without 2026 (2026 alone made +57% for ` +
+      `${baseLabel(EXR[0])} against SPY's +13%). Each cell shows the full period · 2015 to 2025. Same code and frozen prices; the baseline's ` +
+      `saved results were reproduced exactly. Trials counted so far: ${EXR[0].trials.count}.`;
+    const ok = (yes, text) => h("span", { class: yes ? "pos" : "neg", text: (yes ? "✓ " : "✗ ") + text });
+    const pair = (t, f) => h("span", {}, f(t.full), " · ", f(t.to_2025));
+    const wrap = document.getElementById("exp-rounds");
+    for (const ex of EXR) {
+      const vs = others(ex), B = ex.variants[ex.baseline], L = ex.labels || {};
+      const wins = (t) => String(t.sharpe_wins) + (t.n && t.n !== 5 ? `/${t.n}` : "");
+      const passed = vs.filter((k) => ex.variants[k].passes).length;
+      const card = h("div", { class: "card", style: "display:grid;gap:14px" });
+      card.append(h("div", { class: "section-head" }, h("h3", { text: `Round ${ex.round || 1}` }),
+        h("p", { text: `${vs.length} trials · ${passed} passed · ${ex.trials.count} trials counted after it` })));
+      card.append(h("div", { class: "table-wrap exp-table" }, table([
+        { label: "Change", get: (r) => (r.base ? h("span", {}, h("strong", { text: "Baseline: ", style: "font-weight:500" }), ex.baseline_label || baseLabel(ex)) : ex.variants[r.k].label) },
+        { label: L.schedules || "Higher Sharpe on (of 5 schedules)", num: true, get: (r) => (r.base ? "–" : pair(ex.variants[r.k].tests, (t) => ok(t.schedules_pass, wins(t)))) },
+        { label: L.walkforward || "Walk-forward Sharpe", num: true, get: (r) => (r.base ? `${num(B.walkforward.full.Sharpe)} · ${num(B.walkforward.to_2025.Sharpe)}`
+          : pair(ex.variants[r.k].tests, (t) => ok(t.walkforward_pass, num(t.walkforward_sharpe)))) },
+        { label: "Median worst drawdown", num: true, get: (r) => (r.base ? `${pct(B.median.full["Max drawdown"])} · ${pct(B.median.to_2025["Max drawdown"])}`
+          : pair(ex.variants[r.k].tests, (t) => ok(t.drawdown_pass, pct(t.median_drawdown)))) },
+        { label: "Median CAGR · Sharpe", num: true, get: (r) => `${pct(ex.variants[r.k].median.full.CAGR)} · ${num(ex.variants[r.k].median.full.Sharpe)}` + (ex.variants[r.k].window_start ? "*" : "") },
+        { label: "Passes", get: (r) => (r.base ? "" : h("span", { class: ex.variants[r.k].passes ? "verdict-yes" : "verdict-no", text: ex.variants[r.k].passes ? "Yes" : "No" })) },
+      ], [{ k: ex.baseline, base: true }, ...vs.map((k) => ({ k }))])));
+      if (ex.note) card.append(h("p", { class: "caption", text: ex.note }));
+      if (ex.findings) card.append(h("p", { text: ex.findings, style: "font-size:14px;color:var(--ink-2)" }));
+      const windowed = vs.filter((k) => ex.variants[k].window_start && ex.variants[k].base_median);
+      if (windowed.length) {
+        const bm = ex.variants[windowed[0]].base_median.full;
+        card.append(h("p", { class: "caption", text: `* Measured from ${dateLong(ex.variants[windowed[0]].window_start)}, SPMO's first day, and tested against the baseline over the same window: median CAGR ${pct(bm.CAGR)}, Sharpe ${num(bm.Sharpe)}, worst drawdown ${pct(bm["Max drawdown"])}. SPMO alone over that span: CAGR ${pct(BP.SPMO.CAGR)}, Sharpe ${num(BP.SPMO.Sharpe)}, worst drawdown ${pct(BP.SPMO["Max drawdown"])}.` }));
+      }
+      const dots = h("div", { class: "chart" });
+      card.append(h("div", { class: "section-head" }, h("h3", { text: "Sharpe ratio vs the baseline, schedule by schedule" }),
+        h("div", { class: "legend" }, h("span", {}, h("i", { class: "dot-full" }), "2015 to Sep 2026"), h("span", {}, h("i", { class: "dot-cut" }), "2015 to 2025 (without 2026)"))), dots,
+        h("p", { class: "caption", text: "Each dot is one rebalance schedule: the variant's Sharpe minus the baseline's on the same schedule, so right of zero is better. The first test needs at least 4 of the 5 filled dots right of zero, and again 4 of the 5 hollow ones." }));
+      card.append(h("ul", { class: "rules" }, vs.map((k) => h("li", {}, h("strong", { text: ex.variants[k].label + ": ", style: "font-weight:500;color:var(--ink)" }), ex.variants[k].description))));
+      wrap.append(card);
+      expCharts.push({ root: dots, ex, vs });
+    }
+  }
+  function expDots(root, EX, EXV) {
+    root.textContent = "";
+    const exShort = (k) => EX.variants[k].label.split(" ")[0];
+    const W = Math.max(root.clientWidth, 200), narrow = W < 560;
+    const m = { l: narrow ? 64 : 300, r: 18, t: 6, b: 30 }, rowH = 42;
+    const iw = W - m.l - m.r, H = m.t + rowH * EXV.length + m.b;
+    const diffs = EXV.flatMap((k) => [...EX.variants[k].sharpe_diff.full, ...EX.variants[k].sharpe_diff.to_2025]);
+    const ext = Math.max(0.02, ...diffs.map(Math.abs));
+    const st = niceStep(2 * ext, narrow ? 4 : 6), hi = Math.ceil(ext / st) * st, lo = -hi;
+    const X = (v) => m.l + ((v - lo) / (hi - lo)) * iw;
+    const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Each variant's Sharpe minus the baseline's on each rebalance schedule" });
+    for (let v = lo; v <= hi + 1e-9; v += st) {
+      const zero = Math.abs(v) < 1e-9;
+      svg.append(sv("line", { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b, stroke: zero ? "var(--ink-2)" : "var(--grid)", "stroke-width": zero ? 1.5 : 1 }));
+      const tx = sv("text", { x: X(v), y: H - m.b + 18, "text-anchor": "middle" });
+      tx.textContent = zero ? "0" : num(v, 2, true);
+      svg.append(tx);
+    }
+    EXV.forEach((k, row) => {
+      const y = m.t + rowH * row + rowH / 2;
+      const lab = sv("text", { x: m.l - 10, y: y + 4, "text-anchor": "end", class: "end" });
+      lab.textContent = narrow ? exShort(k) : EX.variants[k].label;
+      svg.append(lab);
+      const runs = EX.variants[k].runs;
+      for (const [period, dy, filled] of [["full", -6, true], ["to_2025", 6, false]]) {
+        EX.variants[k].sharpe_diff[period].forEach((v, i) => {
+          const c = sv("circle", { cx: X(v), cy: y + dy, r: 4.5, fill: filled ? "var(--s7)" : "var(--surface)", stroke: "var(--s7)", "stroke-width": filled ? 1 : 2 });
+          const t = sv("title");
+          t.textContent = `${EX.variants[k].label}, schedule ${runs[i].days.join("/")}, ${period === "full" ? "full period" : "through 2025"}: Sharpe ${num(v, 3, true)} vs ${EX.baseline_label || "the baseline"}`;
+          c.append(t);
+          svg.append(c);
+        });
+      }
+    });
+    root.append(svg);
+  }
+
+  // grade
+  const gradeRows = [];
+  for (const k of MODE_KEYS) for (const b of ["SPY", "SPMO", "MTUM"]) if (M[k].grade.vs[b]) gradeRows.push({ k, b, ...M[k].grade.vs[b] });
+  document.getElementById("grade-table").append(table([
+    { label: "Mode", get: (r) => h("span", {}, swatch(r.k), M[r.k].info.label) },
+    { label: "vs", get: (r) => r.b, cls: () => "ticker" },
+    { label: "Active return", num: true, get: (r) => pct(r.active, 1, true) + "/yr", cls: (r) => signClass(r.active) },
+    { label: "Tracking error", num: true, get: (r) => pct(r.te) },
+    { label: "Info ratio", num: true, get: (r) => num(r.ir, 2, true) },
+    { label: "t", num: true, get: (r) => num(r.t, 2, true) },
+    { label: "Years to confirm", num: true, get: (r) => (!isNum(r.years_needed) ? "never" : r.years_needed > 1000 ? "1,000+" : "~" + Math.round(r.years_needed)) },
+  ], gradeRows));
+  const sc = document.getElementById("sharpe-card");
+  sc.append(h("h3", { text: "Sharpe ratio, with its uncertainty" }));
+  for (const k of MODE_KEYS) {
+    const s = M[k].grade.sharpe;
+    sc.append(h("p", {}, swatch(k), h("strong", { text: M[k].info.label + ": ", style: "font-weight:500" }),
+      `${num(s.sharpe)} ± ${num(s.se)} over ${M[k].grade.years.toFixed(1)} years (t = ${num(s.t)}). Deflated Sharpe ${pct(s.dsr, 0)}: the probability the true Sharpe beats what the luckiest of ${D.trials.count} skill-less variants would show (${num(s.sr0)}).`));
+  }
+  sc.append(h("p", { class: "caption", text: `A t of about 2 is the usual minimum, about 3 once many ideas have been tried, and 95% is the usual deflated-Sharpe bar. The agent is a research lab graded against ${D.mandate.benchmark}. Lab expectations (not targets): about ${pct(D.mandate.expectation.annual_return, 0)} a year, Sharpe about ${num(D.mandate.expectation.sharpe, 1)}, worst drawdown inside ${pct(-D.mandate.expectation.worst_drawdown, 0)}. It is graded each quarter on process (rules followed, drawdown inside the limit, costs within budget, every test written down first), and on performance only over ${D.mandate.min_years}+ years.` }));
+
+  // live account
+  function drawLive() {
+    const card = document.getElementById("live-chart-card");
+    const lkeys = ["standard", "SPY", "SPMO", "MTUM"].filter((k) => live.series[k]);
+    card.textContent = "";
+    const lgd = h("div", { class: "legend" });
+    card.append(h("div", { class: "section-head" }, h("h3", { text: `Paper equity vs $${Math.round(live.start_equity).toLocaleString("en-US")} put in each fund on ${dateLong(live.start)}` }), lgd));
+    legend(lgd, lkeys);
+    const box = h("div", { class: "chart", tabindex: 0, "aria-label": "Live paper equity. Use arrow keys to move through days." });
+    card.append(box);
+    lineChart(box, { series: lkeys.map((k) => ({ key: k, label: k === "standard" ? "Account" : SERIES[k].label, color: SERIES[k].color, points: live.series[k] })),
+      top: "standard", endLabels: true, yFmt: moneyK, tipFmt: money, tipDate: dateLong, height: 220, label: "Live paper equity" });
+  }
+  if (live) {
+    const since = live.mode_since && live.mode_since > live.start
+      ? `${modeName(live.mode)} from ${dateLong(live.mode_since)}; ${live.previous_label || "another mode"} before that`
+      : `${modeName(live.mode)} since ${dateLong(live.start)}`;
+    document.getElementById("live-sub").textContent = `Trading ${since} · prices through ${dateLong(live.prices_as_of)}`;
+    document.getElementById("live-tiles").append(tile("Equity", money(live.equity), `started at ${money(live.start_equity)}`),
+      tile("Return since start", pct(live.return, 2, true), `SPY ${pct(live.vs.SPY, 2, true)} · SPMO ${pct(live.vs.SPMO, 2, true)} · MTUM ${pct(live.vs.MTUM, 2, true)}`),
+      tile("Invested", pct(1 - live.cash_weight, 0), `${live.holdings.length} positions · cash ${pct(live.cash_weight, 0)}`),
+      live.tranches ? tile("Tranches", `${live.tranches.filter((x) => x.switched).length} of ${live.tranches.length}`,
+        "switched to the new mode · rebalance days " + live.tranches.map((x) => x.day).join(", ")) : null);
+    if (live.days < 5) {
+      const card = document.getElementById("live-chart-card");
+      card.append(h("div", { class: "empty" },
+        h("h3", { text: "The live chart starts after 5 trading days" }),
+        h("p", { text: `${live.days} so far. Until then, here is each day's account value next to what the same money would be worth in each fund.` }),
+        h("div", { class: "table-wrap" }, table([
+          { label: "Date", get: (r) => dateLong(r.d) },
+          { label: "Account", num: true, get: (r) => money(r.acct) },
+          { label: "SPY", num: true, get: (r) => money(r.SPY) },
+          { label: "SPMO", num: true, get: (r) => money(r.SPMO) },
+          { label: "MTUM", num: true, get: (r) => money(r.MTUM) },
+        ], live.series.standard.map((p, i) => ({ d: p[0], acct: p[1], SPY: live.series.SPY && live.series.SPY[i][1], SPMO: live.series.SPMO && live.series.SPMO[i][1], MTUM: live.series.MTUM && live.series.MTUM[i][1] }))))));
+    }
+    document.getElementById("hold-sub").textContent = `sorted by weight · prices ${dateLong(live.prices_as_of)}`;
+    document.getElementById("holdings").append(table([
+      { label: "Ticker", get: (r) => r.ticker, cls: () => "ticker" },
+      { label: "Sector", get: (r) => r.sector },
+      { label: "Weight", num: true, get: (r) => pct(r.weight) },
+      { label: "P&L", num: true, get: (r) => pct(r.pnl, 1, true), cls: (r) => signClass(r.pnl) },
+      { label: "Above stop", num: true, get: (r) => pct(r.stop_gap, 0) },
+      { label: "Bought", get: (r) => r.since, cls: () => "nowrap mono" },
+      { label: "Note", get: (r) => r.note || "" },
+    ], live.holdings));
+    const ec = document.getElementById("exec-card");
+    ec.append(h("h3", { text: "Execution quality" }));
+    if (live.execution) {
+      const e = live.execution;
+      ec.append(h("p", { text: `${e.n} fill${e.n === 1 ? "" : "s"} logged. Buys and sells are measured so that positive means it cost money. The backtest budgets ${pct(live.cost_budget, 2)} per trade.` }),
+        h("div", { class: "table-wrap" }, table([
+          { label: "Session", get: (r) => r.session },
+          { label: "Fills", num: true, get: (r) => r.n },
+          { label: "vs open", num: true, get: (r) => pct(r.vs_open, 2, true) },
+          { label: "vs close", num: true, get: (r) => pct(r.vs_close, 2, true) },
+          { label: "Overnight move", num: true, get: (r) => pct(r.overnight, 2, true) },
+        ], e.sessions.slice().reverse())),
+        h("p", { class: "caption", text: "vs open = slippage past the official opening price. vs close = the gap to the price the backtest assumes. Overnight move = the market's move before the open, which is not an execution cost." }));
+    } else {
+      ec.append(h("p", { class: "caption", text: "No fills logged yet." }));
+    }
+  }
+
+  // version scoreboard
+  document.getElementById("versions").append(table([
+    { label: "Version", get: (r) => r.version, cls: () => "ticker" },
+    { label: "Mode", get: (r) => r.mode_label || "Standard" },
+    { label: "Frozen", get: (r) => r.frozen, cls: () => "nowrap mono" },
+    { label: "CAGR", num: true, get: (r) => pct(r.cagr) },
+    { label: "Sharpe", num: true, get: (r) => num(r.sharpe) + (isNum(r.sharpe_se) ? " ± " + num(r.sharpe_se) : "") },
+    { label: "Deflated", num: true, get: (r) => pct(r.dsr, 0) },
+    { label: "Max DD", num: true, get: (r) => pct(r.max_drawdown) },
+    { label: "IR vs SPY", num: true, get: (r) => num(r.ir && r.ir.SPY, 2, true) },
+    { label: "IR vs SPMO", num: true, get: (r) => num(r.ir && r.ir.SPMO, 2, true) },
+    { label: "Reported at the time", get: (r) => (r.reported ? `${pct(r.reported.cagr)} CAGR, Sharpe ${num(r.reported.sharpe)} (${r.reported.label})` : "–") },
+  ], D.snapshots.slice().reverse()));
+
+  // journey log
+  const KIND = { strategy: "Strategy", research: "Research", engineering: "Engineering", live: "Live" };
+  const log = document.getElementById("log");
+  D.entries.slice().reverse().forEach((e) => {
+    const dl = h("dl");
+    if (e.why) dl.append(h("dt", { text: "Why" }), h("dd", { text: e.why }));
+    if (e.impact) dl.append(h("dt", { text: "Trading impact" }), h("dd", { text: e.impact }));
+    const body = h("div", { class: "body" }, h("h3", { text: e.title }), h("p", { text: e.summary }), dl);
+    if (e.metrics) {
+      const mm = e.metrics;
+      body.append(h("div", { class: "metric-strip" }, h("span", { class: "lbl", text: mm.label }),
+        isNum(mm.cagr) ? h("span", {}, "CAGR ", h("b", { text: pct(mm.cagr) })) : null,
+        isNum(mm.sharpe) ? h("span", {}, "Sharpe ", h("b", { text: num(mm.sharpe) })) : null,
+        isNum(mm.max_drawdown) ? h("span", {}, "Max drawdown ", h("b", { text: pct(mm.max_drawdown) })) : null,
+        isNum(mm.spy_cagr) ? h("span", {}, "SPY ", h("b", { text: pct(mm.spy_cagr) })) : null,
+        mm.note ? h("span", { class: "lbl", text: mm.note }) : null));
+    }
+    if (e.evidence && e.evidence.length) body.append(h("div", { class: "files" }, e.evidence.map((f) => h("code", { text: f }))));
+    log.append(h("article", { class: "entry" },
+      h("div", { class: "when" }, h("span", { text: e.date }), h("div", { class: "tags" }, h("span", { class: "tag version", text: e.version }), h("span", { class: "tag", text: KIND[e.kind] || e.kind }))),
+      body));
+  });
+
+  // backlog
+  const bl = document.getElementById("backlog");
+  const order = { "in progress": 0, open: 1, done: 2, dropped: 3 };
+  D.backlog.slice().sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).forEach((t) => {
+    const cls = t.status === "done" ? "done" : t.status === "in progress" ? "progress" : "";
+    bl.append(h("div", { class: "todo" },
+      h("div", {}, h("span", { class: "status " + cls, text: t.status }), " ", h("span", { class: "tag", text: t.id })),
+      h("div", { style: "display:grid;gap:4px" }, h("strong", { text: t.title, style: "font-weight:500" }), t.note ? h("span", { class: "note", text: t.note }) : null)));
+  });
+
+  // draw charts now and on resize
+  drawCharts();
+  let rt;
+  let lastW = document.documentElement.clientWidth;
+  window.addEventListener("resize", () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => { if (document.documentElement.clientWidth !== lastW) { lastW = document.documentElement.clientWidth; drawCharts(); } }, 120);
+  });
+})();
+</script>

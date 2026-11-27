@@ -1,0 +1,41 @@
+# Environment and secrets
+.venv/
+venv/
+.env
+.env.*
+*.key
+.claude/
+insider_founder/config.yaml
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Cached market data (re-downloadable, large)
+data/
+research/data/
+insider_founder/data/
+*.pkl
+*.parquet
+
+# Paper-account state, fills and reports (personal account history)
+broker_state/
+broker_state_b/
+paper/
+reports/
+reports_alpaca/
+reports_alpaca_b/
+journey/journey.json
+journey/snapshots/
+journey/dashboard.html
+journey/dashboard_local.html
+
+# Generated output
+backtest_results/
+research/results/
+
+# Not part of this project
+internships/
+
+.DS_Store

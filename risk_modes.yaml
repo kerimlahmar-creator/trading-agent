@@ -1,0 +1,324 @@
+# Risk modes: named sets of overrides on mandate.yaml and strategy.yaml.
+#
+# `standard` is the base files as written. Any other mode lists only what it changes; nested keys are
+# merged, lists are replaced. load_mandate(mode) / load_params(mode) apply a mode; with no argument they
+# use `active`, which is the mode the live Alpaca paper agent trades.
+#
+# Switching the live account to another mode changes real paper orders at the next run (for riskx2 that
+# means concentrating into ~9 names), so it is a deliberate one-line change here, logged in the journey.
+
+# Switched 2026-10-01 from standard (logged in journey/journey.yaml): first to focused_t4, then, before any run had
+# traded it, to focused_t4_iv (Focused, 4 tranches with positions sized by volatility). The next run splits the
+# account into 4 tranches; tranche 1 switches its holdings on trading day 1 and the others on days 6, 11 and 16.
+# To go back: active: standard (the tranches are merged back into one portfolio automatically).
+active: focused_t4_iv
+active_since: 2026-10-01      # first trading day under this mode
+previous_active: standard
+
+modes:
+  standard:
+    version: v1.1.1
+    label: Standard
+    description: >-
+      The original risk budget: 30% maximum drawdown with a -15% / -22% / -30% ladder, -20% stop-loss and
+      -25% trailing stop, 15-20 names of up to 8% each, sectors up to 25%, 60% invested when SPY is below its
+      200-day average.
+
+  riskx2:
+    version: v1.2
+    label: Risk x2
+    description: >-
+      Double the risk tolerance on the same momentum signal: 60% maximum drawdown with a -30% / -44% / -60%
+      ladder, -40% stop-loss and -50% trailing stop, half as many names (8-10, target 9) at twice the size
+      (up to 16% each), sectors up to 50%, and 80% invested (instead of 60%) when SPY is below its 200-day
+      average. No margin: gross exposure stays at or below 100% of equity.
+    mandate:
+      execution:
+        max_order_pct_equity: 0.20      # positions up to 16% need bigger single orders
+      portfolio:
+        positions: {min: 8, max: 10}
+        position_size:
+          max_weight: 0.16
+          drift_trim_threshold: 0.20
+          min_weight: 0.04
+          default_weight: 0.10
+        sector: {max_weight: 0.50, min_sectors: 3}
+        correlation: {max_pairwise: 0.90}
+      risk:
+        max_drawdown_hard: 0.60
+        drawdown_ladder:
+          - at: 0.30
+            action: review
+          - at: 0.44
+            action: reduce_gross
+            target_invested: 0.75
+          - at: 0.60
+            action: halt_new_buys
+            target_invested: 0.50
+            resume_after_days: 30
+            resume_requires_risk_on: true
+            reset_high_water_mark: true
+        position_stop_loss: 0.40
+        position_trailing_stop: 0.50
+    strategy:
+      selection:
+        target_positions: 9
+        entry_rank_max: 20              # same relative band as standard (top 40 / hold 75 for 18 names)
+        hold_rank_max: 38
+      regime:
+        risk_off_invested: 0.80
+
+  focused:
+    version: v1.3
+    label: Focused
+    description: >-
+      Risk x2's concentration on Standard's risk budget: 8-10 names (target 9) of up to 16% each from the top 20 ranks,
+      sectors up to 50% and a 0.90 correlation limit, but Standard's 30% maximum drawdown ladder, -20% / -25% stops and
+      60% invested when SPY is below its 200-day average. Built from the 2026-09-30 attribution study, which found that
+      concentration produced most of Risk x2's gain and none of its extra drawdown.
+    mandate:
+      execution:
+        max_order_pct_equity: 0.20
+      portfolio:
+        positions: {min: 8, max: 10}
+        position_size:
+          max_weight: 0.16
+          drift_trim_threshold: 0.20
+          min_weight: 0.04
+          default_weight: 0.10
+        sector: {max_weight: 0.50, min_sectors: 3}
+        correlation: {max_pairwise: 0.90}
+    strategy:
+      selection:
+        target_positions: 9
+        entry_rank_max: 20
+        hold_rank_max: 38
+
+  # Tranched versions (v1.4, v1.5): the same rules, with the capital split into 4 equal slices that rebalance on
+  # trading days 1, 6, 11 and 16 of each month. Each slice runs every rule on its own; the wash-sale rule is shared.
+  # Tranching targets rebalance-timing luck: with ~9 names, the day of the month alone moved Focused between 8.4%
+  # and 14.7% a year. The live trader does not support tranches yet (trade_alpaca.py refuses to run them).
+  focused_t4:
+    base: focused
+    version: v1.4
+    label: Focused, 4 tranches
+    description: >-
+      Focused split into 4 equal tranches rebalancing on trading days 1, 6, 11 and 16 of each month, so no single
+      rebalance day decides the result. Each tranche holds ~9 names; together they hold more, with heavy overlap.
+    mandate:
+      horizon:
+        tranche_days: [1, 6, 11, 16]
+
+  focused_t4_iv:
+    base: focused_t4
+    version: v1.6
+    label: Focused, 4 tranches, volatility-sized
+    description: >-
+      Focused, 4 tranches with each new position sized in inverse proportion to the stock's one-year volatility
+      (relative to the median ranked stock), within 4-16%, instead of equally. Tested as round 4's #8: the same Sharpe
+      as Focused, 4 tranches on every schedule, volatility 18% instead of 25%, and a worst drawdown of -28% to -30% on
+      every schedule, inside the mandate's 30% limit, for about 2 points a year less return.
+    strategy:
+      selection:
+        weighting: inverse_vol
+
+  riskx2_t4:
+    base: riskx2
+    version: v1.5
+    label: Risk x2, 4 tranches
+    description: >-
+      Risk x2 split into 4 equal tranches rebalancing on trading days 1, 6, 11 and 16 of each month.
+    mandate:
+      horizon:
+        tranche_days: [1, 6, 11, 16]
+
+# Experiments: rule sets that are backtested but never traded. Each builds on a mode (`base:`) and loads like one
+# (backtest.py / walkforward.py --mode <name>), but modes() leaves them out and they can't be made `active`.
+# Round 1 (2026-10-01): one change each to Focused, 4 tranches, graded by research/round1.py against a pass bar
+# written down before the runs (journey/journey.yaml, "Round 1 pre-registered").
+experiments:
+  r1_sp500:
+    base: focused_t4
+    version: r1-1
+    label: "#1 S&P 500 only"
+    description: >-
+      Focused, 4 tranches restricted to stocks that were in the S&P 500 at the time (no S&P 400 mid-caps). Momentum
+      paid mostly in large companies over the decade (research/REPORT.md, H5).
+    mandate:
+      universe:
+        indices: [sp500]
+
+  r1_stop_rank:
+    base: focused_t4
+    version: r1-2a
+    label: "#2a Stops need the ranking to agree"
+    description: >-
+      The -20% stop-loss and -25% trailing stop sell only if the stock has also left the hold band (rank past 38, or
+      unranked). A -35% loss from cost always sells. Stopped-out stocks beat equal-weight S&P by 6.6% over the next 3
+      months, against 1.8% for the stocks bought in their place.
+    mandate:
+      risk:
+        stops_need_rank_exit: true
+        position_backstop_loss: 0.35
+
+  r1_trend_hold:
+    base: focused_t4
+    version: r1-2b
+    label: "#2b No sale on a 200-day break alone"
+    description: >-
+      A holding that falls below its 200-day average is ranked as if that rule were waived for it and sold only if
+      that rank is past 38. Every other eligibility rule (index membership, liquidity, price, data) still forces a
+      sale. Stocks sold on a 200-day break beat equal-weight S&P by 5.8% over the next 3 months.
+    strategy:
+      selection:
+        hold_through_trend_breaks: true
+
+  r1_spy_sweep:
+    base: focused_t4
+    version: r1-3
+    label: "#3 Idle cash in SPY"
+    description: >-
+      Cash the rules meant to invest sits in SPY until the tranche's next rebalance: up to 95% invested in total, 60%
+      when SPY was below its 200-day average at the last rebalance, never above the drawdown ladder's cap, none while
+      halted. Normal markets left the book only 86.7% invested.
+    mandate:
+      portfolio:
+        cash:
+          sweep: SPY
+          sweep_band: 0.02
+
+  # Round 2 (2026-10-01): the rest of groups A-C, graded by research/round2.py on the same bar and frozen data.
+  # #10 (SPMO plus the agent) is not a rule set: round2.py blends SPMO with the baseline's own results.
+  r2_size_weight:
+    base: focused_t4
+    version: r2-4
+    label: "#4 Size-weighted positions"
+    description: >-
+      The same stocks Focused, 4 tranches picks, but each rebalance's new buys are weighted by momentum score x company
+      size (S&P's score transform, as in SPMO) instead of equally, within the 4-16% position and 50% sector limits.
+      Size is a year of average daily dollar volume, because the free data has no historical market caps.
+    strategy:
+      selection:
+        weighting: size
+
+  r2_account_ladder:
+    base: focused_t4
+    version: r2-9
+    label: "#9 One account-wide ladder that holds at 30%"
+    description: >-
+      The drawdown ladder measured on the whole account's high-water mark instead of each tranche's, and its -30% step
+      moves to cash (instead of 50% invested), so the mandate's 30% limit holds. It resumes after 30 days with SPY back
+      above its 200-day average, with a fresh high-water mark, as before.
+    mandate:
+      risk:
+        ladder_scope: account
+        drawdown_ladder:
+          - at: 0.15
+            action: review
+          - at: 0.22
+            action: reduce_gross
+            target_invested: 0.75
+          - at: 0.30
+            action: halt_new_buys
+            target_invested: 0.0
+            resume_after_days: 30
+            resume_requires_risk_on: true
+            reset_high_water_mark: true
+
+  r2_stops_ladder:
+    base: r2_account_ladder
+    version: r2-2a+9
+    label: "#2a + #9 Looser stops with the account-wide ladder"
+    description: >-
+      Round 1's #2a (stops sell only if the ranking agrees, -35% backstop) together with #9's account-wide ladder: can
+      a ladder that holds at 30% pay for stops that stop selling stocks the ranking still likes?
+    mandate:
+      risk:
+        stops_need_rank_exit: true
+        position_backstop_loss: 0.35
+
+  # Round 3 (2026-10-01): #6 (signal) alone and with #4 (size weighting), graded by research/round3.py on the same
+  # bar and frozen data. #4 alone was round 2's r2_size_weight (a near miss).
+  r3_vol_score:
+    base: focused_t4
+    version: r3-6a
+    label: "#6a Volatility-adjusted score"
+    description: >-
+      Both momentum legs (12-1 and 6-1 month returns) divided by the stock's one-year volatility before ranking, as MTUM
+      scores stocks. The 0.6 / 0.4 weights stay. It favors steady winners over the jumpiest ones, where a -20% stop is
+      close to a coin flip.
+    strategy:
+      signals:
+        vol_adjusted: true
+
+  r3_skip2:
+    base: focused_t4
+    version: r3-6b
+    label: "#6b 6-month leg skips two months"
+    description: >-
+      The 6-month leg measures months t-6 to t-2 instead of t-6 to t-1, skipping the second-latest month as well
+      (Goyal & Wahal 2015 trace the US momentum pattern to a reversal in month t-2).
+    strategy:
+      signals:
+        mid_skip_days: 42
+
+  r3_size_vol:
+    base: r2_size_weight
+    version: r3-4+6a
+    label: "#4 + #6a Size-weighted, volatility-adjusted"
+    description: Round 2's size-weighted positions with the volatility-adjusted score.
+    strategy:
+      signals:
+        vol_adjusted: true
+
+  r3_size_skip2:
+    base: r2_size_weight
+    version: r3-4+6b
+    label: "#4 + #6b Size-weighted, skip two months"
+    description: Round 2's size-weighted positions with the 6-month leg skipping two months.
+    strategy:
+      signals:
+        mid_skip_days: 42
+
+  # Round 4 (2026-10-01): the last three items on the 2026-10-01 list (#5, #7, #8), graded by research/round4.py on
+  # the same bar and frozen data.
+  r4_open_fills:
+    base: focused_t4
+    version: r4-5
+    label: "#5 Fill at the next open"
+    description: >-
+      The same rules, but each day's orders fill at the next day's open instead of its close (how the old 1:30pm
+      after-hours schedule traded). The backtest already fills at the next close, which is what market-on-close orders
+      would do, so this is the reverse test: it prices what trading near the close is worth. The 12:04pm run fills
+      about an hour before the close.
+    mandate:
+      execution:
+        fill_at: open
+
+  r4_seven:
+    base: focused_t4
+    version: r4-7
+    label: "#7 Seven stocks per tranche"
+    description: >-
+      Target 7 names per tranche (6-8) instead of 9, buying from the top 15 and selling past rank 30 (the same
+      relative bands). Positions start near 13.6% instead of 10.6%, within the same 16% limit.
+    mandate:
+      portfolio:
+        positions: {min: 6, max: 8}
+    strategy:
+      selection:
+        target_positions: 7
+        entry_rank_max: 15
+        hold_rank_max: 30
+
+  r4_inv_vol:
+    base: focused_t4
+    version: r4-8
+    label: "#8 Size positions by volatility"
+    description: >-
+      New positions sized in inverse proportion to the stock's one-year volatility (relative to the median ranked
+      stock), within 4-16%, instead of equally. On Standard this cut volatility from 21% to 16% and max drawdown from
+      -36% to -31% at about the same Sharpe.
+    strategy:
+      selection:
+        weighting: inverse_vol

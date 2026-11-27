@@ -1,0 +1,10 @@
+alpaca-py
+lxml
+numpy
+pandas
+plotly
+pyyaml
+requests
+streamlit
+tabulate
+yfinance
