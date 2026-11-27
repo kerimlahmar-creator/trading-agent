@@ -42,3 +42,7 @@ export ALPACA_PAPER_SECRET=...
 `insider_founder/config.example.yaml` to `insider_founder/config.yaml` (git-ignored) and fill it in.
 
 Market data caches, account state, fills and reports are git-ignored. They are rebuilt when you run the code.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
