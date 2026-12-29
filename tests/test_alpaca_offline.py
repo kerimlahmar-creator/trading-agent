@@ -1,24 +1,28 @@
-"""Offline test of trade_alpaca.py against a fake Alpaca client. No keys, no network orders.
+"""Offline test of trade_alpaca.py against a fake Alpaca client. No keys, no network; a made-up stock list and prices.
 
 Run from the project folder:  .venv/bin/python tests/test_alpaca_offline.py
 State and reports go to a temp folder; the real broker_state/ is never touched.
 """
 import copy
 import os
+import socket
 import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import broker as B  # noqa: E402
+import data as D  # noqa: E402
 import trade_alpaca as T  # noqa: E402
 from alpaca.trading.enums import QueryOrderStatus  # noqa: E402
 
-TMP = Path(tempfile.mkdtemp())
+tmp = tempfile.TemporaryDirectory()
+TMP = Path(tmp.name)
 T.STATE_DIR, T.REPORT_DIR = TMP / "broker_state", TMP / "reports_alpaca"
 T.STATE_PATH = T.STATE_DIR / "state.json"
 T.UNIVERSE_REFRESH = False   # tests never re-download the index lists
@@ -28,6 +32,37 @@ T.load_mandate = lambda *a, **k: _load_mandate("standard")
 T.load_params = lambda *a, **k: _load_params("standard")
 REAL_ROOT = T.ROOT
 T.ROOT = TMP   # kill-switch test must never create or delete the real project's KILL_SWITCH
+
+# A made-up market until the day before the fake broker's next open. The trader reads it from files, as if it had been
+# downloaded before. Every stock rises, the first ones the most, so the trader buys those.
+# - The first two have real names, because the mandate excludes ROKU by name, and Alpaca writes BRK-B as BRK.B.
+# - S03 moves like S02, except on every 13th day. At that correlation (0.85) Standard buys only one of them, Focused both.
+# - There are only 3 sectors, so Standard reaches its limit of 25% for a sector.
+# - The first ones also swing the most. Focused must ignore that and aim for the same amount of each.
+# - On the last day the mandate still re-ranks daily, so a second run would trade again if nothing stopped it.
+DAYS = pd.bdate_range(end="2026-09-29", periods=400)
+STOCKS = ["ROKU", "BRK-B", *(f"S{n:02d}" for n in range(2, 40))]
+names = D.BENCHMARKS + STOCKS
+noise = pd.DataFrame(np.random.default_rng(1).choice([-0.4, 0.4], (len(DAYS), len(names))), index=DAYS, columns=names)
+noise["S03"] = noise["S02"]
+noise.loc[DAYS[::13], "S03"] *= -1
+close = 50 * np.exp(((1 + noise) * np.linspace(0.003, 0.0005, len(names))).cumsum())
+volume = close * 0 + 5e6
+D.UNIVERSE_PATH, T.RECENT_PRICES = TMP / "universe.csv", TMP / "prices_recent.pkl"
+pd.DataFrame({"ticker": STOCKS, "sector": [f"sector {n % 3}" for n in range(len(STOCKS))]}).to_csv(
+    D.UNIVERSE_PATH, index=False)
+pd.to_pickle((close, volume), T.RECENT_PRICES)
+D._last_complete_session = lambda: DAYS[-1]     # so the trader doesn't ask for newer prices
+
+
+def no_network(*a, **k):
+    raise OSError("this test must not use the network")
+
+
+socket.socket.connect = D.yf.download = no_network      # yfinance doesn't connect through Python's sockets
+# Yahoo's data on a company: each one is good enough to buy, and none reports earnings soon.
+COMPANY = {"marketCap": 5e10, "sector": "Energy", "operatingMargins": 0.2, "freeCashflow": 1e9, "debtToEquity": 50.0}
+D.yf.Ticker = lambda t: NS(info=COMPANY, calendar={})
 
 
 class FakeClient:
@@ -51,9 +86,8 @@ class FakeClient:
                   timestamp=datetime.now(timezone.utc))
 
     def get_calendar(self, req):
-        # Sessions = whatever days the cached Yahoo prices cover, so no Alpaca data fallback is needed.
-        idx = T.load_prices.__globals__["_drop_incomplete_tail"](*pd.read_pickle(T.RECENT_PRICES))[0].index
-        return [NS(date=d.date(), close=datetime(d.year, d.month, d.day, 16, 0)) for d in idx[-10:]]
+        # Sessions = the days of the made-up prices, so no Alpaca data fallback is needed.
+        return [NS(date=d.date(), close=datetime(d.year, d.month, d.day, 16, 0)) for d in DAYS[-10:]]
 
     def get_asset(self, sym):
         return NS(tradable=True, fractionable=True)
@@ -131,7 +165,7 @@ buys = [r for r in fake.submitted if not isinstance(r, tuple)]
 expect(f"{len(buys)} buys totalling ${sum(r.notional for r in buys):,.0f} fit in cash",
        sum(r.notional for r in buys) <= 100_000)
 expect("every buy <= 10% of equity", all(r.notional <= 10_000 for r in buys))
-expect("symbols use Alpaca format", all("-" not in r.symbol for r in buys))
+expect("symbols use Alpaca format", "BRK.B" in {r.symbol for r in buys} and all("-" not in r.symbol for r in buys))
 
 n = len(fake.submitted)
 T.main(args(), broker=brk)
@@ -145,7 +179,6 @@ except SystemExit as e:
     expect("open orders block trading", "not stacking" in str(e))
 fake.open = []
 
-close, _ = pd.read_pickle(T.RECENT_PRICES)
 fake.fill_all(close.iloc[-1].to_dict())
 T.main(args(force=True), broker=brk)
 st = T.load_state(0, T.STATE_PATH)
@@ -208,12 +241,13 @@ from strategy import compute_features, decide, load_params, new_state  # noqa: E
 params = load_params("standard")
 uni = load_universe()
 sectors = uni.set_index("ticker")["sector"]
-volume = pd.read_pickle(T.RECENT_PRICES)[1]
 feat = compute_features(close, volume, params)
 i = len(close) - 1
 full = new_state(100_000)
 orders, _ = decide(full, feat, i, sectors, params, m, rebalance=True)
 expect(f"first build opens {len(orders)} names (refill to minimum is exempt)", len(orders) >= 15)
+in_sector = pd.Series({o["ticker"]: o["weight"] for o in orders}).groupby(sectors).sum()
+expect(f"first build stays within 25% for a sector (the largest has {in_sector.max():.1%})", in_sector.max() <= 0.25 + 1e-9)
 capped = new_state(100_000)
 capped["new_positions"] = {str(close.index[i].to_period("M")): 5}
 for o in orders[:15]:
@@ -223,7 +257,7 @@ more, _ = decide(capped, feat, i, sectors, params, copy.deepcopy(m), rebalance=T
 expect("no new names once 5 were opened this month", not [o for o in more if o["action"] == "buy"])
 
 # dated exclusions: ROKU is excluded only from 2026-06-12, and a held excluded stock is sold at once
-from strategy import excluded_tickers  # noqa: E402
+from strategy import excluded_tickers, rank  # noqa: E402
 
 expect("ROKU not excluded before the deal news", "ROKU" not in excluded_tickers(m, "2026-06-11"))
 expect("ROKU excluded from 2026-06-12", "ROKU" in excluded_tickers(m, "2026-06-12"))
@@ -234,7 +268,8 @@ ro, _ = decide(held, feat, i, sectors, params, copy.deepcopy(m), rebalance=False
 expect("held ROKU is sold at the next run despite the 20-day minimum hold",
        any(o["ticker"] == "ROKU" and o["action"] == "sell" and o["reason"].startswith("excluded") for o in ro))
 build, _ = decide(new_state(100_000), feat, i, sectors, params, copy.deepcopy(m), rebalance=True)
-expect("ROKU is never bought while excluded", all(o["ticker"] != "ROKU" for o in build))
+expect("ROKU is never bought while excluded, although its rank is good enough",
+       rank(feat, i, sectors, params, m).at["ROKU", "rank"] <= len(build) and all(o["ticker"] != "ROKU" for o in build))
 
 # risk modes: Risk x2 doubles the limits and still passes the mandate's consistency checks
 from mandate import load_mandate as LM, validate  # noqa: E402
@@ -328,6 +363,7 @@ try:
     syms = [r.symbol for r in sent]
     expect(f"net orders: at most one broker order per stock and side ({len(sent)} sent)",
            len(syms) == len({(r.symbol, str(r.side)) for r in sent}))
+    expect("the switch also buys a stock that the account doesn't hold yet", set(syms) - set(fake.pos))
     fake.fill_all(close.iloc[-1].to_dict())
     T.main(args(force=True), broker=brk)
     raw, pos_ok, cash_ok = ledger_matches_broker()
