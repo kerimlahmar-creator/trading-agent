@@ -67,7 +67,9 @@ to wait or an order didn't go through, every later start tries again, also on th
 
 **Refused orders** (added 2026-12-29). The monthly trades are only done when every order has gone through. Until then, each
 try does the whole review again with the newest signal and prices. What went through stays. A refused purchase doesn't count
-as one of the month's 5 new stocks, and a stock that needs the money of a refused sale waits for it.
+as one of the month's 5 new stocks, and a stock that needs the money of a refused sale waits for it. A stock that was sold
+since the monthly trades became due isn't bought back by them. The next one on the list takes its place. A held stock that the
+account no longer has counts as sold, too, because the answer to an order can get lost.
 
 **Missing prices** (added 2026-12-28). Yahoo loses some prices at random, so the signal and the trader ask for missing ones
 again after 90 seconds. A stock that was taken over or renamed never gets one, so if a needed price is still missing, the

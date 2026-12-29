@@ -144,11 +144,17 @@ def ready_to_rank(close, uni, needed=None):
 
 
 def decide_or_wait(state, feat, i, sectors, params, mandate, screen):
-    """The monthly trades. If Yahoo gives no company data for a stock that they would buy, they wait, and only the daily
-    checks are made. Returns (orders, context, why the monthly trades wait)."""
+    """The monthly trades. They don't buy back what an earlier try sold. If Yahoo gives no company data for a stock that they
+    would buy, they wait, and only the daily checks are made. Returns (orders, context, why the monthly trades wait)."""
     before = copy.deepcopy(state)
+
+    def may_buy(t):
+        if t in before.get("sold", []):
+            return False, "sold by an earlier try"
+        return screen(t) if screen else (True, "")
+
     try:
-        return *decide(state, feat, i, sectors, params, mandate, True, candidate_ok=screen), None
+        return *decide(state, feat, i, sectors, params, mandate, True, candidate_ok=may_buy), None
     except NotReady as e:
         state.clear()
         state.update(before)
@@ -366,6 +372,7 @@ def update_meta(state, orders, results, feat, i, entry_date, lt_days):
                 state["loss_sales"][t] = feat["close"].index[i]
             if o["action"] == "sell":
                 del state["positions"][t]
+                state["sold"].append(t)
         else:
             state["positions"][t] = {"shares": 0.0, "avg_cost": px, "entry_date": entry_date,
                                      "high": px, "last_price": px, "last_rank": o.get("rank")}
@@ -418,10 +425,16 @@ def main(args, broker=None):
         print(f"Already ran for {date.date()}. Use --force to rerun.")
         return
     state, unmanaged = sync_state(meta, acct, positions, set(sectors.index), entry_date)
+    # A stock from the records that the broker no longer has was sold: the answer to the order got lost, or the last try ended
+    # before it saved its records. With 0 shares it is only a purchase that was never filled.
+    gone = {t: p for t, p in meta["positions"].items() if p["shares"] and t not in positions}
+    state["loss_sales"].update({t: date for t, p in gone.items() if p["last_price"] < p["avg_cost"]})
+    state["sold"] = [*meta.get("sold", []), *gone]      # since the monthly trades became due
     fills, exec_summary, fill_rows = fills_since_last_run(broker, meta, close)
 
     changes = uni.attrs.get("changes")
-    rebalance, waits = is_rebalance_day(state, date, mandate), None
+    due, waits = is_rebalance_day(state, date, mandate), None
+    rebalance = due
     if rebalance:
         try:
             uni = ready_to_rank(close, uni)
@@ -477,8 +490,11 @@ def main(args, broker=None):
                         name=f"{date.date()}-dry-run.md" if args.dry_run else None)
     if not args.dry_run:
         update_meta(state, orders, results, feat, i, entry_date, mandate["tax"]["long_term_days"])
-        if rebalance and not refused:
+        done = rebalance and not refused
+        if done:
             state["last_rebalance"] = date
+        if done or not due:
+            state["sold"] = []
         state.update(last_run=date, waits=waits, refused=refused)
         save_state(state, STATE_PATH)
         log_fills(fill_rows, STATE_DIR / "fills.csv")

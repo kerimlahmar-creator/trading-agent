@@ -1,5 +1,6 @@
 """Offline unit tests for what Yahoo loses (data.py's download, and the trader's monthly review without a price or without a
-company's data), for what the next try makes up for, and for the order in which account B buys stocks with equal scores.
+company's data), for what the next try makes up for and what it must not buy back, and for the order in which account B
+buys stocks with equal scores.
 
 No network, no keys, no orders; made-up prices, a made-up signal and a pretend broker for account B.
 Run from the project folder:  .venv/bin/python tests/test_missing_prices.py
@@ -102,11 +103,16 @@ HELD = {"S05": 60.0, "S06": 1000.0}      # what account B holds, and what it pai
 PRICE = {**CLOSE.iloc[-1], "OLD": 100.0}     # the broker's
 
 
+class Killed(BaseException):
+    """macOS or daily.py ends the trader before it can save its records."""
+
+
 class Broker:
-    """Starts with $10,000 of each stock in `held`. Fills orders at once, but refuses those for the stocks in `refuse`."""
-    def __init__(self, held, cash, refuse=()):
+    """Starts with $10,000 of each stock in `held`. Fills orders at once, but refuses those for the stocks in `refuse`. `lose` is
+    {stock: error}: its first order is filled, too, but the trader gets the error instead of an answer."""
+    def __init__(self, held, cash, refuse=(), lose={}):
         self.cost, self.qty = {**PRICE, **held}, {t: 10_000 / PRICE[t] for t in held}
-        self.cash, self.refuse, self.sent, self.filled = cash, {*refuse}, [], []
+        self.cash, self.refuse, self.lose, self.sent, self.filled = cash, {*refuse}, {**lose}, [], []
 
     def account(self):
         return {"account": "...TEST", "equity": self.cash + sum(q * PRICE[t] for t, q in self.qty.items()), "cash": self.cash}
@@ -135,6 +141,8 @@ class Broker:
             del self.qty[t]
         self.filled.append({"symbol": t, "side": "buy" if qty > 0 else "sell", "status": "filled", "filled_qty": abs(qty),
                             "filled_avg_price": PRICE[t], "filled_at": pd.Timestamp.now(tz=T.ET), "client_order_id": cid})
+        if t in self.lose:
+            raise self.lose.pop(t)
         return NS(status="accepted")
 
     def close(self, t):
@@ -179,7 +187,7 @@ def start(broker, close=CLOSE, today=STOCKS, signal_age=0):
     with mock.patch.object(D.yf, "download", yahoo_now), mock.patch.object(D, "_last_complete_session", lambda: broker.day), \
             mock.patch.object(T, "load_universe", stock_list), mock.patch("paper.earnings_soon", lambda *a: None), \
             mock.patch.object(B, "broker_b", lambda: broker), mock.patch("time.sleep") as sleep, \
-            contextlib.redirect_stdout(io.StringIO()) as printed:
+            contextlib.redirect_stdout(io.StringIO()) as printed, contextlib.suppress(Killed):
         B.main([])
     state = T.ledger.load(T.STATE_PATH)
     return NS(broker=broker, sent=broker.sent[before:], printed=printed.getvalue(), downloads=len(downloads),
@@ -189,15 +197,15 @@ def start(broker, close=CLOSE, today=STOCKS, signal_age=0):
 
 
 def trade(close, today=STOCKS, reviewed=LAST_MONTH, signal_age=0, held=HELD, bought=LAST_MONTH, cash=80_000.0, refuse=(),
-          **saved):
-    """The first start for a day. `reviewed` is the day of the last monthly trades, `saved` the rest of the trader's
-    records."""
+          lose={}, high={}, **saved):
+    """The first start for a day. `reviewed` is the day of the last monthly trades, `high` the highest price since a stock was
+    bought, `saved` the rest of the trader's records."""
     state = {**T.new_state(100_000.0), "last_run": LAST_MONTH, "last_rebalance": reviewed, "pending": [], **saved}
-    state["positions"] = {t: {"shares": 1.0, "avg_cost": 1.0, "entry_date": bought, "high": 1.0, "last_price": 1.0,
-                              "last_rank": 1} for t in held}
+    state["positions"] = {t: {"shares": 1.0, "avg_cost": cost, "entry_date": bought, "high": high.get(t, 1.0),
+                              "last_price": PRICE[t], "last_rank": 1} for t, cost in held.items()}
     T.save_state(state, T.STATE_PATH)
     T.RECENT_PRICES.unlink(missing_ok=True)
-    return start(Broker(held, cash, refuse), close, today, signal_age)
+    return start(Broker(held, cash, refuse, lose), close, today, signal_age)
 
 
 def lost(*stocks, days=slice(None), close=CLOSE):
@@ -342,6 +350,43 @@ r.broker.refuse.clear()
 later = start(r.broker)
 expect("the next start does the rest, in full", later.sent == [("sell", "S30"), ("buy", "S08")]
        and later.state["last_rebalance"] == DAYS[-1] and np.isclose(r.broker.qty["S08"], usual.broker.qty["S08"]))
+
+# A stop sells S00, the best stock, before the monthly trades are done. They must not buy it back at the next start.
+GAIN = {"held": {"S00": PRICE["S00"] / 2, "S35": 60.0}, "high": {"S00": PRICE["S00"] * 3}}
+for stop, kw in (("a trailing stop sells at a gain", GAIN), ("a stop-loss sells", {"held": {"S00": 1000.0, "S35": 60.0}})):
+    usual = trade(CLOSE, **kw)
+    for case, close, trouble in (
+            ("the monthly trades wait", lost("S09", days=last_day), {}),
+            ("they wait and the answer to the sale gets lost", lost("S09", days=last_day), {"lose": {"S00": TimeoutError()}}),
+            ("the broker refuses a purchase", CLOSE, {"refuse": ["S04"]}),
+            ("the trader is killed after the sale", CLOSE, {"lose": {"S00": Killed()}})):
+        r = trade(close, **kw, **trouble)
+        r.broker.refuse.clear()
+        later = start(r.broker)
+        expect(f"{stop}, {case}: in the end, the same trades as without trouble", ("sell", "S00") in r.sent
+               and sorted(r.sent + later.sent) == sorted(usual.sent) and later.state["last_rebalance"] == DAYS[-1])
+        expect(f"{stop}, {case}: the same losses count for the 31 days without buying back",
+               later.state["loss_sales"] == usual.state["loss_sales"])
+
+usual, r = trade(CLOSE, reviewed=DAYS[-1]), trade(CLOSE, reviewed=DAYS[-1], lose={"S06": TimeoutError()})
+expect("on an ordinary day, the answer to a stop-loss sale gets lost: the next start still counts the loss",
+       start(r.broker).state["loss_sales"] == usual.state["loss_sales"] == {"S06": DAYS[-1]})
+r = trade(CLOSE, refuse=["S01"])
+r.broker.cash += r.broker.qty.pop("S00") * PRICE["S00"]
+expect("a purchase that went through but was never filled is not a sale: the next start makes it again",
+       ("buy", "S00") in r.sent and ("buy", "S00") in start(r.broker).sent)
+
+# The next month's trades may buy such a stock again.
+early, kw = CLOSE.iloc[:-30], {**GAIN, "bought": DAYS[-90], "last_run": DAYS[-90]}
+r = trade(lost("S09", days=last_day, close=early), reviewed=early.index[-1] - pd.DateOffset(months=1), **kw)
+done, later = start(r.broker, early), start(r.broker)
+expect("sold while the monthly trades waited: those of the next month may buy it again", r.sent == [("sell", "S00")]
+       and done.state["last_rebalance"] == early.index[-1] and ("buy", "S00") not in done.sent and ("buy", "S00") in later.sent)
+r = trade(early, reviewed=early.index[-1], refuse=["S06"], **{**kw, "held": {**kw["held"], "S06": 1000.0}})
+r.broker.refuse.clear()
+later = start(r.broker)
+expect("sold before the monthly trades became due: they may buy it again, also if another order was refused",
+       r.sent == [("sell", "S00")] and {STOP, ("buy", "S00")} <= {*later.sent})
 
 # ---------------------------------------------------------------- the company data for the quality screen
 GOOD = {"marketCap": 5e10, "sector": "Energy", "operatingMargins": 0.2, "freeCashflow": 1e9, "debtToEquity": 50.0}

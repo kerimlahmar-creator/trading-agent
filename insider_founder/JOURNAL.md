@@ -128,3 +128,18 @@ Every change to account B's rules, data or execution, newest last. Rules live in
 - If the trader tries more than once for a trading day, the report has every try.
 - When nothing goes wrong, the trades are the same as before. That was tried with real prices and a pretend account.
 - The user asked for the fix in chat. Tests: tests/test_missing_prices.py.
+
+## 2026-12-29: a later try no longer buys back what was just sold
+- A code review found that when the monthly trades had to wait, or an order was refused, the next try could buy a stock that
+  a stop had sold hours before. Only a loss that the trader had recorded kept a stock out (31 days, wash-sale rule). A
+  trailing stop that sells at a gain is no loss, and a sale wasn't recorded if Alpaca's answer to the order got lost.
+- Now the trader remembers what it has sold since the monthly trades became due, and they don't buy it back. The next stock
+  on the list takes its place. Once they are done, that is forgotten, so the next month's trades may buy the stock again.
+- A stock that the trader held, and that the account no longer has, counts as sold. So it doesn't matter any more if an
+  answer gets lost, or if the trader is stopped before it saves its records. If the stock was below its cost, it isn't
+  bought again for 31 days.
+- A stock that was sold at a gain before the monthly trades became due may still be bought by them. That rule is the same as
+  before.
+- The modes with several tranches still have the gap. Only account A has such a mode, and its daily run is switched off.
+- When nothing goes wrong, the trades are the same as before. That was tried with real prices and a pretend account.
+- The user asked for the fix in chat. Tests: tests/test_missing_prices.py.
