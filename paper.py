@@ -11,12 +11,13 @@ Usage: python paper.py [--force]
 """
 import argparse
 import json
+import time
 import warnings
 from pathlib import Path
 
 import pandas as pd
 
-from data import DATA_DIR, load_prices, load_universe
+from data import DATA_DIR, PAUSE, load_prices, load_universe
 from mandate import load_mandate
 from strategy import compute_features, decide, execute, load_params, mark_to_market, new_state, weights
 
@@ -65,6 +66,25 @@ def append_csv(path, rows):
 
 # ---------------------------------------------------------------- screens
 
+class NotReady(Exception):
+    """Why the monthly trades have to wait."""
+
+
+def company_data(t):
+    """Yahoo's data on a company, or NotReady. It is asked twice, because it sometimes gives none, or only a part. The part
+    with the margins also has the sector, and that one is there for every company."""
+    for pause in (PAUSE, 0):
+        try:
+            info, why = yf.Ticker(t).info, "an incomplete answer"
+        except Exception as e:
+            info, why = {}, f"{type(e).__name__}: {e}"
+        if info.get("sector"):
+            return info
+        if pause:
+            time.sleep(pause)
+    raise NotReady(f"no company data for {t} from Yahoo ({why})")
+
+
 def quality_screen(params, mandate):
     q, min_cap = params["quality_screen"], mandate["universe"]["min_market_cap_usd"]
     cache = {}
@@ -72,11 +92,7 @@ def quality_screen(params, mandate):
     def check(t):
         if t in cache:
             return cache[t]
-        try:
-            info = yf.Ticker(t).info
-        except Exception as e:  # network or data error: fail closed
-            cache[t] = (False, f"no fundamentals ({type(e).__name__})")
-            return cache[t]
+        info = company_data(t)
         cap, om = info.get("marketCap"), info.get("operatingMargins")
         fcf, de = info.get("freeCashflow"), info.get("debtToEquity")
         fails = []

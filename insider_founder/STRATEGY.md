@@ -61,8 +61,9 @@ the Form 4 filings, rebuilds the signal, then runs `trade_alpaca_b.py`. The firs
 data and the share counts again.
 
 macOS starts the run by itself (`daily.py on` and `daily.py off`). It starts again every two hours until 8:32 PM, but
-only until the trader has finished. If a step fails or the monthly trades have to wait, a notification says so. The logs are
-in `insider_founder/logs/`.
+only until the trader has finished. If a step fails or the monthly trades have to wait, a notification says so. If they had
+to wait or an order didn't go through, every later start tries again, also on the next days. The logs are in
+`insider_founder/logs/`.
 
 **Missing prices** (added 2026-12-28). Yahoo loses some prices at random, so the signal and the trader ask for missing ones
 again after 90 seconds. A stock that was taken over or renamed never gets one, so if a needed price is still missing, the
@@ -72,6 +73,12 @@ stock list is downloaded again. If the stock is still on it:
   old.
 - The stop-losses are still checked. A held stock without a price from Yahoo counts with the broker's price. Without a
   price for SPY, the market counts as below its 200-day average for that day.
+
+**Missing days and company data** (added 2026-12-29). If days are missing in the middle of a stock's prices, up to 5 in a row
+count with the price of the day before. The trader only buys and keeps stocks whose numbers are complete, and a single
+missing day would leave a stock without a 200-day average for 200 days. Before the trader buys a stock, it checks the
+company's data from Yahoo (margin, cash flow and debt). If there is none, and none when it asks again after 90 seconds, the
+monthly trades wait.
 
 ## How it will be judged
 

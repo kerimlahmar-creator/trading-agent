@@ -105,3 +105,23 @@ Every change to account B's rules, data or execution, newest last. Rules live in
   ones it took also changed whenever another stock dropped out, even one far down the list.
 - Now the trader keeps the signal's order. The rule itself hasn't changed.
 - The user asked for this in chat. Tests: tests/test_signals.py and tests/test_missing_prices.py.
+
+## 2026-12-29: a later start makes up for trades that waited or were refused
+- A code review found that starting again only helped once. When the monthly trades had to wait, the trader still counted
+  the day as done. If a price had been missing at 12:32 and 2:32 PM on 2027-01-05, the three starts after that and the run
+  on the next day would only have said "Already ran", and the monthly trades would have been tried again on 2027-01-07.
+- An order that the broker refused was not sent again until the next month's trades, so that money would have stayed in
+  cash.
+- Now a day only counts as done when nothing has to wait and every order went through. Otherwise every later start tries
+  again, with the newest prices, and a purchase that was refused no longer counts as one of the month's 5 new stocks.
+- The trader reuses the prices that it has saved for the day. Now it downloads them again if one is missing for the last
+  day. Otherwise the later starts would have waited for the same price all day.
+- One missing day in the middle was enough to leave a stock without a 200-day average for 200 days. The trader only keeps
+  stocks whose numbers are complete, so it would have sold that stock, or never bought it. On 2026-12-28 this was the case
+  for one, CBSH. Now up to 5 missing days in a row count with the price of the day before.
+- A stock that Yahoo gave no company data for was passed over, so on a bad day the trader could have bought other stocks, or
+  none, for a whole month. Now it asks twice, and if there is still no data, the monthly trades wait. On 2026-12-29 Yahoo
+  had data for all 102 companies that were tried.
+- The modes with several tranches work the same way now, except for refused orders. No account uses them any more.
+- With the real prices and company data of 2026-12-29 and a pretend account, the trades are the same as before.
+- Found by a code review that the user started. Tests: tests/test_missing_prices.py.

@@ -159,7 +159,8 @@ def load_prices(tickers, start="2013-06-01", refresh=False, path=PRICES_PATH, ma
     tickers = sorted(set(tickers) | set(BENCHMARKS))
     if path.exists() and not refresh:
         close, volume = _drop_incomplete_tail(*pd.read_pickle(path))
-        missing = [t for t in tickers if t not in close.columns]
+        # The trader (max_age_days=0) needs the last day's price, and Yahoo may have one that it lost before.
+        missing = [t for t in tickers if t not in close.columns or not max_age_days and pd.isna(close[t].iloc[-1])]
         stale = close.index[-1] < _last_complete_session() - pd.Timedelta(days=max_age_days)
         if not missing and not stale:
             return close, volume
