@@ -23,7 +23,8 @@ date and reason, and only on the user's request.
 
 **Universe.** `data/universe.csv` (S&P 500 + S&P MidCap 400, about 900 stocks). The main engine's eligibility
 filters apply (price, liquidity, history, no extreme one-month jump). The 200-day-average filter does **not** apply,
-because insiders often buy after declines.
+because insiders often buy after declines. The first run of each month downloads the list again, and so does a run that
+doesn't get a price it needs (see Missing prices).
 
 **1. Insider score (weight 3).** Qualifying trade: a Form 4 open-market purchase (transaction code P, shares acquired)
 by an officer or director, not marked as a Rule 10b5-1 plan trade, worth at least $25,000, filed in the last 180 days.
@@ -57,10 +58,20 @@ the lab's avoid-list findings (round 28).
 
 **Daily run** (weekdays at 12:32 PM Pacific, half an hour before the market closes): `insider_founder/daily.py` updates
 the Form 4 filings, rebuilds the signal, then runs `trade_alpaca_b.py`. The first run of a month also downloads the R&D
-data and the share counts again. The trader refuses to trade if the signal file is more than 4 days old.
+data and the share counts again.
 
 macOS starts the run by itself (`daily.py on` and `daily.py off`). It starts again every two hours until 8:32 PM, but
-only until the trader has finished. If a step fails, a notification says so. The logs are in `insider_founder/logs/`.
+only until the trader has finished. If a step fails or the monthly trades have to wait, a notification says so. The logs are
+in `insider_founder/logs/`.
+
+**Missing prices** (added 2026-12-28). Yahoo loses some prices at random, so the signal and the trader ask for missing ones
+again after 90 seconds. A stock that was taken over or renamed never gets one, so if a needed price is still missing, the
+stock list is downloaded again. If the stock is still on it:
+- The signal stays as it is. It needs a price for every company that spends on R&D and whose number of shares is known.
+- The monthly trades wait. They need a price for SPY and for every stock with a score, and a signal that is at most 4 days
+  old.
+- The stop-losses are still checked. A held stock without a price from Yahoo counts with the broker's price. Without a
+  price for SPY, the market counts as below its 200-day average for that day.
 
 ## How it will be judged
 

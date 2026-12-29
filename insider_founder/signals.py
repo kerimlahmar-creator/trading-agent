@@ -1,6 +1,11 @@
 """Builds account B's ranked signal (insider_founder/STRATEGY.md): data/signal.csv, data/signal_meta.json, data/signal.md.
 
   .venv/bin/python insider_founder/signals.py build [--refresh]   (--refresh re-downloads share counts; monthly)
+
+The innovation score needs a price for every company that spends on R&D and whose number of shares is known. If Yahoo gives
+none for some, the build asks for those again. If a price is still missing, it downloads the stock list again, because a
+stock that was taken over or renamed never gets one. If a stock on the new list has no price, the build stops with an
+error, and the last signal stays.
 """
 import json
 import sys
@@ -13,13 +18,15 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DATA = HERE / "data"
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(ROOT)]
 import sec_form4 as F  # noqa: E402
+from data import download, load_universe  # noqa: E402
 
 W_INSIDER, W_INNOV, W_FOUNDER = 3.0, 1.5, 1.0
 MIN_VALUE, WINDOW, FRESH, CLUSTER_DAYS = 25_000, 180, 90, 3
 LAG = pd.Timedelta(days=90)
 SHARES = DATA / "shares_frames.pkl"
+RND = ["ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"]
 
 
 def universe():
@@ -72,19 +79,19 @@ def shares(refresh=False):
     return df
 
 
-def innovation(asof, by_cik, prices, refresh=False):
+def innovation(asof, by_cik, prices):
     rd = pd.read_pickle(DATA / "rnd_frames.pkl")
     rd["end"] = pd.to_datetime(rd["end"])
     rd = rd[rd["end"] + LAG <= asof]
     pick = lambda tags: (rd[rd["tag"].isin(tags)].assign(pref=lambda x: x["tag"].map({t: i for i, t in enumerate(tags)}))  # noqa: E731
                          .sort_values(["pref", "end"]).drop_duplicates(["cik", "year"], keep="first").set_index(["cik", "year"])["val"])
-    rnd = pick(["ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"])
+    rnd = pick(RND)
     rev = pick(["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues"])
     a = pd.read_pickle(ROOT / "research" / "data" / "round7_fundamentals.pkl")
     a = a[a["tag"] == "Assets"].copy()
     a["year"] = a["period"].str.slice(2, 6).astype(int)
     assets = a.sort_values("end").drop_duplicates(["cik", "year"], keep="last").set_index(["cik", "year"])["val"]
-    sh = shares(refresh)
+    sh = shares()
     rows = {}
     for cik, tickers in by_cik.items():
         if cik not in rnd.index.get_level_values(0):
@@ -92,10 +99,9 @@ def innovation(asof, by_cik, prices, refresh=False):
         r = rnd.loc[cik]
         y = r.index.max()
         x = r[y]
-        px = prices.reindex(tickers).dropna()
-        if x <= 0 or cik not in sh.index or px.empty:
+        if x <= 0 or cik not in sh.index:
             continue
-        me = sh[cik] * float(px.iloc[0])
+        me = sh[cik] * float(prices[tickers[0]])
         ass, sal = assets.get((cik, y), np.nan), rev.get((cik, y), np.nan)
         x0, ass0 = r.get(y - 1, np.nan), assets.get((cik, y - 1), np.nan)
         eber = bool(ass > 0 and sal > 0 and x / ass >= 0.05 and x / sal >= 0.05 and x0 > 0 and x / x0 - 1 >= 0.05
@@ -119,18 +125,61 @@ def founders():
     return pd.Series(1.0, index=f["ticker"].str.replace(".", "-", regex=False).str.upper())
 
 
+def rnd_stocks(tickers):
+    """The stocks whose price the signal uses: one for each company that spends on R&D and whose shares are counted."""
+    rd = pd.read_pickle(DATA / "rnd_frames.pkl")
+    spenders = set(rd.loc[rd["tag"].isin(RND) & (rd["val"] > 0), "cik"]) & set(shares().index)
+    return [ts[0] for cik, ts in cik_tickers(tickers).items() if cik in spenders]
+
+
 def latest_prices(tickers):
-    import yfinance as yf
-    px = yf.download(tickers, period="7d", auto_adjust=True, progress=False)["Close"]
-    return px.ffill().iloc[-1]
+    close, _ = download(tickers, period="7d")
+    return close.ffill().iloc[-1] if len(close) else pd.Series(dtype=float)      # no rows when every download failed
+
+
+def stocks_and_prices():
+    """The stock list, and the prices that the signal uses, or an error that names the stocks without one."""
+    tickers = universe()
+    needed = rnd_stocks(tickers)
+    prices = latest_prices(needed)
+    missing = [t for t in needed if t not in prices]
+    if missing:
+        # A stock that was taken over or renamed never gets a price again under its old ticker, and only today's S&P
+        # lists show that it is gone. The trader downloads them once a month. That is too late, because its monthly
+        # trades need a signal that is at most 4 days old.
+        try:
+            load_universe(refresh=True)
+        except Exception as e:
+            raise SystemExit(not_rebuilt(missing, "The stock list could not be downloaded again "
+                                                  f"({type(e).__name__}: {e}).")) from e
+        before, tickers = tickers, universe()
+        print(f"Stock list downloaded again. No longer on it: {', '.join(t for t in before if t not in tickers) or 'none'}. "
+              f"New: {', '.join(t for t in tickers if t not in before) or 'none'}.", flush=True)
+        needed = rnd_stocks(tickers)
+        new = [t for t in needed if t not in prices and t not in missing]
+        if new:
+            prices = pd.concat([prices, latest_prices(new)])
+        missing = [t for t in needed if t not in prices]
+        if missing:
+            raise SystemExit(not_rebuilt(missing, "Still on the stock list, which was just downloaded again. If this goes "
+                                                  "on, the stock was probably taken over or renamed, and Wikipedia's S&P "
+                                                  "lists don't show it yet."))
+    return tickers, prices
+
+
+def not_rebuilt(missing, why):
+    return (f"Signal not rebuilt, so the last one stays. Asked twice, Yahoo has no price for {len(missing)} "
+            f"stock{'s' if len(missing) > 1 else ''}: {', '.join(missing)}.\n{why}\n"
+            "The next run tries again. If the last signal gets more than 4 days old, the monthly trades wait.")
 
 
 def build(asof=None, refresh=False):
     asof = pd.Timestamp(asof or date.today())
-    tickers = universe()
+    shares(refresh)     # first, because they decide which prices are needed
+    # Without its price a stock would lose its innovation score, and the monthly trades could be the wrong ones.
+    tickers, prices = stocks_and_prices()
     by_cik = cik_tickers(tickers)
-    prices = latest_prices(tickers)
-    ins, inn, fnd = insider(asof, by_cik), innovation(asof, by_cik, prices, refresh), founders()
+    ins, inn, fnd = insider(asof, by_cik), innovation(asof, by_cik, prices), founders()
     sig = pd.DataFrame(index=sorted(set(tickers)))
     sig = sig.join(ins).join(inn[["innovation", "rd_me", "eberhart"]] if not inn.empty else None)
     sig["founder"] = fnd.reindex(sig.index).fillna(0.0)

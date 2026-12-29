@@ -99,12 +99,23 @@ def account_a_number():
 def load_signal():
     if not SIGNAL.exists() or not SIGNAL_META.exists():
         raise SystemExit("No signal file. Run: .venv/bin/python insider_founder/signals.py build")
-    meta = json.loads(SIGNAL_META.read_text())
-    age = (date.today() - date.fromisoformat(meta["as_of"])).days
-    if age > MAX_SIGNAL_AGE_DAYS:
-        raise SystemExit(f"Signal file is {age} days old (as of {meta['as_of']}); rebuild it before trading.")
     s = pd.read_csv(SIGNAL, index_col="ticker")["score"]
     return s[s > 0]
+
+
+_ready_to_rank = T.ready_to_rank
+
+
+def ready_to_rank_b(close, uni):
+    """The monthly trades need a signal that is at most 4 days old, and a price for each of its stocks."""
+    as_of = json.loads(SIGNAL_META.read_text())["as_of"]
+    age = (date.today() - date.fromisoformat(as_of)).days
+    if age > MAX_SIGNAL_AGE_DAYS:
+        raise T.NotReady(f"the signal is {age} days old (as of {as_of}), and {MAX_SIGNAL_AGE_DAYS} are the limit")
+    return _ready_to_rank(close, uni, ["SPY", *load_signal().index.intersection(uni["ticker"])])
+
+
+T.ready_to_rank = ready_to_rank_b
 
 
 def rank_b(feat, i, sectors, params, mandate, exclude=(), universe=None):

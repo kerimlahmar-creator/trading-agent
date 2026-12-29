@@ -12,6 +12,7 @@ Benchmarks: SPY, QQQ, RSP, MTUM, SPMO and the 13-week T-bill yield, for grading 
 Everything is cached under data/. Delete the cache files to force a refresh.
 """
 import bisect
+import time
 import warnings
 from datetime import datetime
 from io import StringIO
@@ -35,6 +36,7 @@ BENCHMARK_PATH = DATA_DIR / "benchmarks.pkl"
 BENCHMARKS = ["SPY", "QQQ"]
 GRADING_BENCHMARKS = ["SPY", "QQQ", "RSP", "MTUM", "SPMO", "^IRX"]   # ^IRX = 13-week T-bill yield (%)
 HEADERS = {"User-Agent": "Mozilla/5.0 research-script"}
+PAUSE = 90      # seconds before Yahoo is asked for missing prices again; asked at once, it loses even more
 INDEX_PAGES = {
     "sp500": "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
     "sp400": "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies",
@@ -71,8 +73,9 @@ def _download_universe():
         df["index"] = index
         frames.append(df)
     uni = pd.concat(frames, ignore_index=True)
-    # Yahoo uses '-' for share classes (BRK.B -> BRK-B)
-    uni["ticker"] = uni["ticker"].astype(str).str.strip().str.replace(".", "-", regex=False)
+    # Yahoo uses '-' for share classes (BRK.B -> BRK-B). A footnote is not part of the ticker (TXCP[35] -> TXCP).
+    uni["ticker"] = (uni["ticker"].astype(str).str.replace(r"\[.*?\]", "", regex=True).str.strip()
+                     .str.replace(".", "-", regex=False))
     uni = uni.drop_duplicates("ticker").reset_index(drop=True)
     if len(uni) < 800:   # both lists together are ~900 names; a short read means the page changed
         raise ValueError(f"only {len(uni)} constituents parsed")
@@ -128,6 +131,29 @@ def _drop_incomplete_tail(close, volume, min_coverage=0.9):
     return close, volume
 
 
+def download(tickers, **period):
+    """(close, volume) from Yahoo, with a column for every stock that it has a price for.
+
+    It loses some at random, and yfinance doesn't raise when a download fails, so the missing ones are asked for twice.
+    """
+    def ask(tickers, threads):
+        raw = yf.download(tickers, auto_adjust=True, progress=False, group_by="column", threads=threads, **period)
+        close = raw["Close"].where(raw["Close"] > 0).dropna(axis=1, how="all")
+        return close, raw["Volume"][close.columns]
+
+    close, volume = ask(tickers, True)
+    missing = [t for t in tickers if t not in close]
+    if missing:
+        print(f"No price from Yahoo for {len(missing)} of {len(tickers)} stocks. Asking again in {PAUSE} seconds: "
+              f"{', '.join(missing)}", flush=True)
+        time.sleep(PAUSE)
+        close2, volume2 = ask(missing, False)       # one at a time
+        # In the usual order again: which of two stocks with equal scores account B buys depends on it.
+        close = close.join(close2, how="outer").sort_index(axis=1)
+        volume = volume.join(volume2, how="outer").sort_index(axis=1)
+    return close, volume
+
+
 def load_prices(tickers, start="2013-06-01", refresh=False, path=PRICES_PATH, max_age_days=4):
     """Return (close, volume) DataFrames indexed by date, one column per ticker."""
     tickers = sorted(set(tickers) | set(BENCHMARKS))
@@ -137,15 +163,14 @@ def load_prices(tickers, start="2013-06-01", refresh=False, path=PRICES_PATH, ma
         stale = close.index[-1] < _last_complete_session() - pd.Timedelta(days=max_age_days)
         if not missing and not stale:
             return close, volume
-    raw = yf.download(
-        tickers, start=start, auto_adjust=True, progress=False, threads=True, group_by="column"
-    )
-    close, volume = raw["Close"], raw["Volume"]
+    close, volume = download(tickers, start=start)
     cutoff = _last_complete_session()
     close, volume = close.loc[:cutoff], volume.loc[:cutoff]
     close = close.dropna(axis=1, how="all")
     volume = volume[close.columns]
     close, volume = _drop_incomplete_tail(close, volume)
+    if close.empty:
+        raise RuntimeError("Yahoo gave no prices at all")    # saved, they would stop every later run too
     DATA_DIR.mkdir(exist_ok=True)
     pd.to_pickle((close, volume), path)
     return close, volume

@@ -3,7 +3,8 @@
 macOS starts it on weekdays at 12:32 PM, half an hour before the market closes, so it doesn't need Claude. It starts
 again every two hours until 8:32 PM, but only until the trader has finished: once is enough for a day. Orders sent after
 the close wait for the next open. If the Mac is asleep at 12:32, the run starts when it wakes up. Closing the lid pauses
-a run. If a step fails, a notification says so. insider_founder/logs/<date>.log has everything that the steps print.
+a run. If a step fails or the monthly trades have to wait, a notification says so. insider_founder/logs/<date>.log has
+everything that the steps print.
 
   .venv/bin/python insider_founder/daily.py on      start it on weekdays from now on
   .venv/bin/python insider_founder/daily.py off     don't start it any more
@@ -66,17 +67,20 @@ def failure(step, log):
         subprocess.run([sys.executable, "-u", *step], cwd=ROOT, stdout=log, stderr=log, timeout=LIMIT, check=True)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
         return str(e)
-    # Two kinds of trouble that the scripts only print.
+    # Three kinds of trouble that the scripts only print.
     printed = Path(log.name).read_bytes()[start:]
     lost, refused = printed.count(b"submissions failed"), printed.count(b"  ERROR ")
     if lost > MAX_LOST:
         return f"the SEC gave no answer for {lost} companies"
-    return f"orders that didn't go through: {refused}" if refused else None
+    if refused:
+        return f"orders that didn't go through: {refused}"
+    return "the monthly trades wait" if b"The monthly trades wait: " in printed else None
 
 
 def run():
-    """All steps, also after one that failed: the trader checks the stop-losses, and it accepts the last signal while
-    that is at most 4 days old. The other steps get what they missed on the next day. Returns how many steps failed."""
+    """All steps, also after one that failed: the trader checks the stop-losses without a new signal, too, and one that is
+    too old only holds back the monthly trades. The other steps get what they missed on the next day. Returns how many
+    steps failed."""
     LOGS.mkdir(exist_ok=True)
     path = LOGS / f"{date.today()}.log"
     failed = []

@@ -100,6 +100,32 @@ def is_rebalance_day(state, date, mandate):
     return state["last_rebalance"] is None or state["last_rebalance"].to_period("M") != date.to_period("M")
 
 
+class NotReady(Exception):
+    """Why the monthly trades have to wait."""
+
+
+def ready_to_rank(close, uni, needed=None):
+    """The stock list for the monthly ranking, or NotReady.
+
+    A stock without a price can't be ranked: held, it would be sold, and otherwise never bought. One that was taken over
+    or renamed never gets a price again, and only today's S&P lists show that it is gone, so they are downloaded again.
+    `needed` are the stocks that need a price. For account B that is not the whole list.
+    """
+    missing = [t for t in needed or ["SPY", *uni["ticker"]] if pd.isna(close.iloc[-1].get(t))]
+    if missing:
+        try:
+            uni = load_universe(refresh=True)
+        except Exception as e:
+            raise NotReady(f"no price for {', '.join(missing)}, and the stock list could not be downloaded again "
+                           f"({type(e).__name__}: {e})") from e
+        gone = [t for t in missing if t not in {"SPY", *uni["ticker"]}]
+        print(f"No price for {', '.join(missing)}, so the stock list was downloaded again. "
+              f"No longer on it: {', '.join(gone) or 'none'}")
+        if missing != gone:
+            raise NotReady(f"no price for {', '.join(t for t in missing if t not in gone)}")
+    return uni
+
+
 def _session(order, fallback):
     ts = order.get("filled_at")
     if ts is None:
@@ -319,6 +345,8 @@ def main(args, broker=None):
     start = (pd.Timestamp.today() - pd.Timedelta(days=550)).date().isoformat()
     close, volume = load_prices(list(uni["ticker"]) + held_outside, start=start, path=RECENT_PRICES, max_age_days=0)
     close, volume, data_note = ensure_latest_session(broker, close, volume)
+    for t in sorted({"SPY", *positions} - {*close}):
+        close[t] = float("nan")     # the rules look all of these up, also those that Yahoo has no price for
     feat = compute_features(close, volume, params)
     i, date = len(close) - 1, close.index[-1]
     entry_date = pd.Timestamp(clock["next_open"]).tz_localize(None).normalize()
@@ -329,7 +357,17 @@ def main(args, broker=None):
     state, unmanaged = sync_state(meta, acct, positions, set(sectors.index), entry_date)
     fills, exec_summary, fill_rows = fills_since_last_run(broker, meta, close)
 
-    rebalance = is_rebalance_day(state, date, mandate)
+    changes = uni.attrs.get("changes")
+    rebalance, waits = is_rebalance_day(state, date, mandate), None
+    if rebalance:
+        try:
+            uni = ready_to_rank(close, uni)
+            sectors = uni.set_index("ticker")["sector"]
+        except NotReady as e:       # the stop-losses don't wait
+            rebalance, waits = False, str(e)
+    for t, p in state["positions"].items():     # an order needs a price, and the broker has one for all that it holds
+        if pd.isna(feat["close"].iloc[i].get(t)):
+            feat["close"].loc[date, t] = p["last_price"]
     screen = quality_screen(params, mandate) if rebalance else None
     orders, ctx = decide(state, feat, i, sectors, params, mandate, rebalance, candidate_ok=screen)
     equity = ctx["equity"]
@@ -343,7 +381,10 @@ def main(args, broker=None):
              f"- Risk mode: {mode['label']} ({mode['version']}); set in risk_modes.yaml"]
     if data_note:
         extra.append(f"- Data: {data_note}")
-    changes = uni.attrs.get("changes")
+    if pd.isna(feat["close"]["SPY"].iloc[i]):
+        extra.append("- No price for SPY, so the market regime counts as risk-off today")
+    if waits:
+        extra.append(f"- **The monthly trades wait:** {waits}")
     if changes and (changes["added"] or changes["removed"]):
         extra.append(f"- Universe refreshed: {len(changes['added'])} added ({', '.join(changes['added'][:10]) or '-'}), "
                      f"{len(changes['removed'])} removed ({', '.join(changes['removed'][:10]) or '-'})")
@@ -393,6 +434,8 @@ def main(args, broker=None):
                 f.write(json.dumps(r, default=str) + "\n")
     print(f"{date.date()}: {'rebalance' if rebalance else 'risk check'}, {len(orders)} orders "
           f"({'dry run' if args.dry_run else 'submitted'}). Report: {os.path.relpath(path, ROOT)}")
+    if waits:
+        print(f"The monthly trades wait: {waits}")
     for r in results:
         print(f"  {r['action']:<5} {r['ticker']:<6} ${r.get('notional', 0):>10,.2f}  {r.get('status')}")
 

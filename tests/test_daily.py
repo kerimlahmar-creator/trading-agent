@@ -113,6 +113,9 @@ expect("the trader stopped: the reason stays in the log", "KILL_SWITCH_B" in log
 result, _, log, told = start(trade_alpaca_b="print('  sell  AAA    $      0.00  ERROR APIError: refused')")
 expect("an order that doesn't go through: not finished", result == 1 and "didn't go through: 1" in log
        and "Finished" not in log and "trade_alpaca_b.py failed" in told[0])
+result, _, log, told = start(trade_alpaca_b="print('The monthly trades wait: no price for XYZ')")
+expect("the monthly trades wait: not finished, and a notification", result == 1 and "FAILED: the monthly trades wait" in log
+       and "Finished" not in log and "trade_alpaca_b.py failed" in told[0])
 with mock.patch.object(D, "LIMIT", 2):
     result, started, log, _ = start(signals="print('half done'); time.sleep(30)")
 expect("a step that hangs is stopped, and the next one runs",

@@ -74,3 +74,25 @@ Every change to account B's rules, data or execution, newest last. Rules live in
     only another step fails, the trader goes on with the last signal, and the next day's run gets what is missing.
 - Claude only reads the log and the trader's report afterwards, and explains them.
 - The user asked for this in chat. Tests: tests/test_daily.py.
+
+## 2026-12-28: a stock without a price no longer drops out unnoticed
+- Until now, a stock that Yahoo gave no price for lost its innovation score, and the signal was built anyway. On
+  2026-12-25 Yahoo lost 528 of 903 prices, and 449 when the build was run again. That day's signal had 44 innovation
+  scores instead of 90.
+- Now the signal and the trader ask for the missing prices again after 90 seconds, one stock at a time. If they still miss
+  one that they need, they download the S&P 500 + 400 list again, because a stock that was taken over or renamed never
+  gets a price again: 10 of the 11 stocks that left the list since 2026-10-01 have none.
+- The signal needs 338 prices, those of the companies that spend on R&D and whose number of shares is known. If a stock on
+  the new list still has none, the build stops with an error, and the last signal stays.
+- The monthly trades need a price for SPY and for every stock with a score. If one is missing, they wait. Until now, a lost
+  price for the last day would have made the trader sell a stock that it holds.
+- The stop-losses don't wait. A held stock without a price from Yahoo counts with the broker's price, where the trader
+  used to stop with an error. And a signal that is more than 4 days old now holds back only the monthly trades, not the
+  whole run. Otherwise a price that stays missing would switch off the stop-losses after a few days.
+- A lost price is not a bad sign: a stock without one keeps its last rank when a big loss forces the trader to sell some of
+  the weakest. And without a price for SPY, a trading halt goes on.
+- If the monthly trades wait, a notification says so, and the run starts again two hours later.
+- Two fixes in data.py: an empty answer from Yahoo no longer replaces the saved prices, which stopped the runs from
+  2026-10-19 to 2026-10-22. And a footnote in Wikipedia's table is no longer part of a ticker, as in TXCP[35].
+- The user decided in chat to ask twice, then download the list again, and only stop if a stock on it has no price.
+  Tests: tests/test_signals.py and tests/test_missing_prices.py.

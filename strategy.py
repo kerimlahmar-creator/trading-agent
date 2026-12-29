@@ -155,7 +155,7 @@ def trend_waived_ranks(feat, i, ranked, tickers, sectors, params, mandate, exclu
 def risk_on(feat, i, params):
     b = params["regime"]["benchmark"]
     c, m = feat["close"][b].iloc[i], feat["sma"][b].iloc[i]
-    return bool(pd.isna(m) or c > m)
+    return bool(pd.notna(c) and (pd.isna(m) or c > m))      # without a price, nothing says that the market is up
 
 
 # ---------------------------------------------------------------- state
@@ -345,7 +345,10 @@ def decide(state, feat, i, sectors, params, mandate, rebalance, candidate_ok=Non
         if ranked is None:
             ranked = rank(feat, i, sectors, params, mandate, exclude=list(excluded), universe=universe)
         for t, p in stocks.items():
-            p["last_rank"] = int(ranked.at[t, "rank"]) if t in ranked.index else None
+            if t in ranked.index:
+                p["last_rank"] = int(ranked.at[t, "rank"])
+            elif rebalance or pd.notna(feat["rets"][t].iloc[i]):     # a lost price doesn't make a stock the worst one
+                p["last_rank"] = None
         if sel.get("hold_through_trend_breaks"):
             unranked = [t for t, p in stocks.items() if p["last_rank"] is None and t not in excluded]
             for t, rk in trend_waived_ranks(feat, i, ranked, unranked, sectors, params, mandate,
