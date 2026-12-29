@@ -55,8 +55,12 @@ positive operating margin, positive free cash flow, debt/equity at most 3x, mark
 fundamentals). It rejected, for example, GameStop and real-estate trusts in the first dry run, and it is consistent with
 the lab's avoid-list findings (round 28).
 
-**Daily run** (weekdays, after account A's run): update Form 4 filings for the last 14 days, rebuild the signal, then
-run `trade_alpaca_b.py`. The run refuses to trade if the signal file is more than 4 days old.
+**Daily run** (weekdays at 12:32 PM Pacific, half an hour before the market closes): `insider_founder/daily.py` updates
+the Form 4 filings, rebuilds the signal, then runs `trade_alpaca_b.py`. The first run of a month also downloads the R&D
+data and the share counts again. The trader refuses to trade if the signal file is more than 4 days old.
+
+macOS starts the run by itself (`daily.py on` and `daily.py off`). It starts again every two hours until 8:32 PM, but
+only until the trader has finished. If a step fails, a notification says so. The logs are in `insider_founder/logs/`.
 
 ## How it will be judged
 

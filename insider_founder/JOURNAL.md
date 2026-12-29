@@ -59,3 +59,18 @@ Every change to account B's rules, data or execution, newest last. Rules live in
   share refresh on the first weekday), trade_alpaca_b.py, report. Quarterly reminder to review the founder and
   pending-acquisition lists (asks the user; never edits them itself).
 - signals.py build gained --refresh (re-downloads SEC share counts).
+
+## 2026-12-28: the daily run no longer needs Claude
+- Until now Claude started the run. 22 of the 40 runs since 2026-10-26 never got to their first step, 20 of them because
+  Claude was not available. On those days nothing checked the stop-losses, and the rebalances of November and December
+  came late.
+- Now macOS starts insider_founder/daily.py at the same time, weekdays at 12:32 PM. The commands and their order are the
+  same, with three differences:
+  - The Form 4 update covers the signal's whole 180 days instead of the last 14. Filings are only downloaded once, so
+    this costs nothing, and a longer break leaves no hole. There was one: no filings from 2026-12-03 and 2026-12-04.
+  - The monthly download of R&D data and share counts happens in the first run of a month, not only on its first
+    weekday.
+  - If the trader doesn't finish, or an order doesn't go through, the run starts again every two hours until 8:32 PM. If
+    only another step fails, the trader goes on with the last signal, and the next day's run gets what is missing.
+- Claude only reads the log and the trader's report afterwards, and explains them.
+- The user asked for this in chat. Tests: tests/test_daily.py.

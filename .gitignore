@@ -16,6 +16,7 @@ __pycache__/
 data/
 research/data/
 insider_founder/data/
+insider_founder/logs/
 *.pkl
 *.parquet
 
