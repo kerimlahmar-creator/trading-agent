@@ -96,3 +96,12 @@ Every change to account B's rules, data or execution, newest last. Rules live in
   2026-10-19 to 2026-10-22. And a footnote in Wikipedia's table is no longer part of a ticker, as in TXCP[35].
 - The user decided in chat to ask twice, then download the list again, and only stop if a stock on it has no price.
   Tests: tests/test_signals.py and tests/test_missing_prices.py.
+
+## 2026-12-28: stocks with equal scores are bought in the order of the rules
+- STRATEGY.md says that ties go to the more recent insider filing, then to the higher R&D by market value. The signal was
+  sorted that way, but the trader sorted it again by score alone, and that mixed up equal scores.
+- It matters, because many stocks have the same score. On 2026-12-28, 19 of them had a 6, and 16 of those fit into the top
+  20. With that day's signal and prices, the trader took DKS, GME and SPG, where the rule gives ACN, AMH and WCC. Which
+  ones it took also changed whenever another stock dropped out, even one far down the list.
+- Now the trader keeps the signal's order. The rule itself hasn't changed.
+- The user asked for this in chat. Tests: tests/test_signals.py and tests/test_missing_prices.py.

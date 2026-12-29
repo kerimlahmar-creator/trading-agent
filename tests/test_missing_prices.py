@@ -1,4 +1,5 @@
-"""Offline unit tests for prices that Yahoo loses: data.py's download, and the trader's monthly review without one.
+"""Offline unit tests for prices that Yahoo loses (data.py's download, and the trader's monthly review without one), and for
+the order in which account B buys stocks with equal scores.
 
 No network, no keys, no orders; made-up prices, a made-up signal and a pretend broker for account B.
 Run from the project folder:  .venv/bin/python tests/test_missing_prices.py
@@ -225,6 +226,13 @@ for case, close in (("every price there", CLOSE), ("the best stock lost", lost("
     expect(f"a forced cut, {case}: it hits the worst stock", r.sent == [("trim", "S20")])
 r = trade(CLOSE, **{**CUT, "held": {"S00": 60.0, "S35": 60.0}})
 expect("a forced cut: a stock without a score is the worst one", r.sent == [("trim", "S35")])
+
+# signal.csv lists stocks with equal scores in the order that STRATEGY.md gives. tests/test_signals.py checks that.
+order = [str(t) for t in np.random.default_rng(2).permutation(STOCKS[:30])]
+pd.DataFrame({"score": 6.0, "insider": 0.0, "innovation": 0.0, "founder": 1.0}, index=pd.Index(order, name="ticker")).to_csv(B.SIGNAL)
+bought = [t for side, t in trade(CLOSE).sent if side == "buy"]
+expect("stocks with equal scores are bought in the signal's order", len(bought) > 4
+       and bought == [t for t in order if t not in HELD][:len(bought)])
 
 r = T.NotReady
 with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(T, "load_universe", lambda **kw: pd.DataFrame({"ticker": STOCKS})):

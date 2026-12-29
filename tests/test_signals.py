@@ -118,6 +118,17 @@ expect("today's closes not out yet: the ones before count", build(Yahoo(late))[0
 yahoo = Yahoo(CLOSES.assign(CCC=np.nan, DDB=np.nan, EEE=np.nan, FFF=np.nan))
 expect("no price for stocks that need none: it makes no difference", build(yahoo)[:2] == (SCORES, 0) and len(yahoo.asked) == 1)
 
+# ---------------------------------------------------------------- equal scores
+filings = pd.read_pickle(DATA / "form4_filings.pkl")
+buy = filings["filing-1"][0]
+pd.to_pickle({**filings, "filing-2": [{**buy, "issuer_cik": 5}], "filing-3": [{**buy, "issuer_cik": 7, "filed": "2026-12-03"}]},
+             DATA / "form4_filings.pkl")
+result, *_ = build(Yahoo(CLOSES))
+expect("equal scores: the more recent insider filing first, then the higher R&D by market value",
+       [(t, s) for t, s in result.items() if s == 3.0] == [("FFF", 3.0), ("DDA", 3.0), ("DDB", 3.0), ("EEE", 3.0)]
+       and list(pd.read_csv(DATA / "signal.csv")["ticker"]) == list(result))
+pd.to_pickle(filings, DATA / "form4_filings.pkl")
+
 # ---------------------------------------------------------------- Yahoo loses a price, and has it a moment later
 for case, first in [("two failed downloads", CLOSES.assign(BBB=np.nan, DDA=np.nan)),
                     ("two prices of zero", CLOSES.assign(BBB=0.0, DDA=0.0)),

@@ -148,7 +148,7 @@ def download(tickers, **period):
               f"{', '.join(missing)}", flush=True)
         time.sleep(PAUSE)
         close2, volume2 = ask(missing, False)       # one at a time
-        # In the usual order again: which of two stocks with equal scores account B buys depends on it.
+        # In the usual order again, as if none had been missing.
         close = close.join(close2, how="outer").sort_index(axis=1)
         volume = volume.join(volume2, how="outer").sort_index(axis=1)
     return close, volume

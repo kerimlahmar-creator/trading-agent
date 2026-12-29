@@ -127,7 +127,7 @@ def rank_b(feat, i, sectors, params, mandate, exclude=(), universe=None):
         return r
     r["score"] = sig.reindex(r.index)
     r["sector"] = sectors.reindex(r.index)
-    r = r.sort_values("score", ascending=False)
+    r = r.loc[[t for t in sig.index if t in r.index]]       # the signal's order, because it also settles equal scores
     r["rank"] = np.arange(1, len(r) + 1)
     return r
 
