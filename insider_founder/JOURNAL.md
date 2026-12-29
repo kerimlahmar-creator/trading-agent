@@ -110,18 +110,21 @@ Every change to account B's rules, data or execution, newest last. Rules live in
 - A code review found that starting again only helped once. When the monthly trades had to wait, the trader still counted
   the day as done. If a price had been missing at 12:32 and 2:32 PM on 2027-01-05, the three starts after that and the run
   on the next day would only have said "Already ran", and the monthly trades would have been tried again on 2027-01-07.
-- An order that the broker refused was not sent again until the next month's trades, so that money would have stayed in
-  cash.
-- Now a day only counts as done when nothing has to wait and every order went through. Otherwise every later start tries
-  again, with the newest prices, and a purchase that was refused no longer counts as one of the month's 5 new stocks.
-- The trader reuses the prices that it has saved for the day. Now it downloads them again if one is missing for the last
-  day. Otherwise the later starts would have waited for the same price all day.
+- An order that the broker refused in the monthly trades was not sent again until the next month.
+- Now every later start tries again until nothing has to wait and every order has gone through. The trader reuses the prices
+  that it has saved for the day, but it downloads them again if one is missing for the last day.
+- After a refused order, each try does the whole review again with the newest signal and prices, so it can also trade other
+  stocks than the refused one. What went through stays. A refused purchase doesn't count as one of the month's 5 new stocks,
+  and a stock that needs the money of a refused sale waits for it. Otherwise it would be bought too small, and stay so.
 - One missing day in the middle was enough to leave a stock without a 200-day average for 200 days. The trader only keeps
-  stocks whose numbers are complete, so it would have sold that stock, or never bought it. On 2026-12-28 this was the case
-  for one, CBSH. Now up to 5 missing days in a row count with the price of the day before.
+  stocks whose numbers are complete, so it would have sold that stock, or never bought it. Yahoo lacks some days for good,
+  such as 2026-11-30 for CBSH, so waiting doesn't help. Now a stock counts as unchanged on such a day, in price and volume,
+  and the report names it. There is no limit, because one gap in 2026 was 22 days in a row (PSKY).
 - A stock that Yahoo gave no company data for was passed over, so on a bad day the trader could have bought other stocks, or
   none, for a whole month. Now it asks twice, and if there is still no data, the monthly trades wait. On 2026-12-29 Yahoo
   had data for all 102 companies that were tried.
-- The modes with several tranches work the same way now, except for refused orders. No account uses them any more.
-- With the real prices and company data of 2026-12-29 and a pretend account, the trades are the same as before.
-- Found by a code review that the user started. Tests: tests/test_missing_prices.py.
+- The modes with several tranches work the same way now. There, a missing price for SPY made the trader sell. Only account A
+  has such a mode, and its daily run is switched off.
+- If the trader tries more than once for a trading day, the report has every try.
+- When nothing goes wrong, the trades are the same as before. That was tried with real prices and a pretend account.
+- The user asked for the fix in chat. Tests: tests/test_missing_prices.py.

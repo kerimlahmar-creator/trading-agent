@@ -1,5 +1,5 @@
 """Offline unit tests for what Yahoo loses (data.py's download, and the trader's monthly review without a price or without a
-company's data), for what a later start makes up for, and for the order in which account B buys stocks with equal scores.
+company's data), for what the next try makes up for, and for the order in which account B buys stocks with equal scores.
 
 No network, no keys, no orders; made-up prices, a made-up signal and a pretend broker for account B.
 Run from the project folder:  .venv/bin/python tests/test_missing_prices.py
@@ -99,65 +99,57 @@ expect("a footnote on Wikipedia is not part of the ticker",
 
 # ---------------------------------------------------------------- the trader
 HELD = {"S05": 60.0, "S06": 1000.0}      # what account B holds, and what it paid for a share. S06 is far below its stop.
-PRICE = {**CLOSE.iloc[-1], "OLD": 100.0}
+PRICE = {**CLOSE.iloc[-1], "OLD": 100.0}     # the broker's
 
 
 class Broker:
-    """Has 100 shares of each stock in `held`, for the price that `held` gives, and knows every last price. Fills orders at
-    once, but refuses those for the stocks in `refuse`."""
+    """Starts with $10,000 of each stock in `held`. Fills orders at once, but refuses those for the stocks in `refuse`."""
     def __init__(self, held, cash, refuse=()):
-        self.held, self.cash, self.refuse = {t: (100.0, cost) for t, cost in held.items()}, cash, set(refuse)
-        self.sent, self.filled = [], []
+        self.cost, self.qty = {**PRICE, **held}, {t: 10_000 / PRICE[t] for t in held}
+        self.cash, self.refuse, self.sent, self.filled = cash, {*refuse}, [], []
 
     def account(self):
-        return {"account": "...TEST", "equity": self.cash + sum(p["market_value"] for p in self.positions().values()),
-                "cash": self.cash}
+        return {"account": "...TEST", "equity": self.cash + sum(q * PRICE[t] for t, q in self.qty.items()), "cash": self.cash}
 
     def positions(self):
-        return {t: {"qty": n, "avg_entry_price": cost, "current_price": PRICE[t], "market_value": n * PRICE[t]}
-                for t, (n, cost) in self.held.items()}
+        return {t: {"qty": q, "avg_entry_price": self.cost[t], "current_price": PRICE[t], "market_value": q * PRICE[t]}
+                for t, q in self.qty.items()}
 
     def clock(self):
         return {"is_open": True, "next_open": pd.Timestamp.now(tz=T.ET) + pd.Timedelta(days=1)}
 
     def last_session(self):
-        return DAYS[-1]
+        return self.day
 
     open_orders = lambda self: []  # noqa: E731
     closed_orders = lambda self, after: self.filled  # noqa: E731
     tradable = lambda self, t: True  # noqa: E731
 
-    def order(self, action, t, qty, cid):
+    def order(self, action, t, qty, cid=None):
         if t in self.refuse:
             raise RuntimeError("the broker refuses")
         self.sent.append((action, t))
-        self.filled.append({"symbol": t, "side": "buy" if action == "buy" else "sell", "status": "filled", "filled_qty": qty,
+        self.qty[t] = self.qty.get(t, 0.0) + qty
+        self.cash -= qty * PRICE[t]
+        if self.qty[t] < 1e-5:
+            del self.qty[t]
+        self.filled.append({"symbol": t, "side": "buy" if qty > 0 else "sell", "status": "filled", "filled_qty": abs(qty),
                             "filled_avg_price": PRICE[t], "filled_at": pd.Timestamp.now(tz=T.ET), "client_order_id": cid})
         return NS(status="accepted")
 
     def close(self, t):
-        order = self.order("sell", t, self.held[t][0], f"close-{t}")
-        self.cash += self.held.pop(t)[0] * PRICE[t]
-        return order
+        return self.order("sell", t, -self.qty[t])
 
     def buy_notional(self, t, notional, cid):
-        order = self.order("buy", t, notional / PRICE[t], cid)
-        n, cost = self.held.get(t, (0, 0))
-        self.held[t] = (n + notional / PRICE[t], (n * cost + notional) / (n + notional / PRICE[t]))
-        self.cash -= notional
-        return order
+        return self.order("buy", t, notional / PRICE[t], cid)
 
     def sell_qty(self, t, qty, cid):
-        order = self.order("trim", t, qty, cid)
-        n, cost = self.held.pop(t)
-        if n - qty > 1e-6:
-            self.held[t] = (n - qty, cost)
-        self.cash += qty * PRICE[t]
-        return order
+        return self.order("trim", t, -qty, cid)
 
 
 T.STATE_DIR, T.STATE_PATH, T.REPORT_DIR = TMP, TMP / "state.json", TMP / "reports"
 T.ROOT = B.ROOT = TMP
+T.RECENT_PRICES = TMP / "recent.pkl"
 B.SIGNAL, B.SIGNAL_META = TMP / "signal.csv", TMP / "signal_meta.json"
 T.quality_screen = lambda *a: lambda t: (True, "")
 LAST_MONTH, TODAY = DAYS[-1] - pd.DateOffset(months=1), pd.Timestamp.today()
@@ -166,10 +158,15 @@ pd.DataFrame({"score": [5 - n / 10 for n in range(31)], "insider": 0.0, "innovat
              index=pd.Index([*STOCKS[:30], "OLD"], name="ticker")).to_csv(B.SIGNAL)
 
 
-def start(broker, close, today=STOCKS, signal_age=0):
-    """One start of account B's trader. `today` is the stock list if it is downloaded again (or the error). Gives back the
-    broker, the orders, the new state, the report, what was printed, and downloads of the list."""
-    downloads, sent = [], len(broker.sent)
+def start(broker, close=CLOSE, today=STOCKS, signal_age=0):
+    """One start of account B's trader, for the last day in `close`, which has all that Yahoo knows now. `today` is the stock
+    list if it is downloaded again (or the error). Gives back the broker, the orders that went through, the new state, the
+    report, what was printed, the pauses, and downloads of the list."""
+    downloads, before = [], len(broker.sent)
+
+    def yahoo_now(tickers, **how):
+        there = close.reindex(columns=tickers)
+        return pd.concat({"Close": there, "Volume": VOLUME.reindex(columns=tickers).where(there.notna())}, axis=1)
 
     def stock_list(refresh=False, **kw):
         downloads.extend([1] * refresh)
@@ -177,28 +174,35 @@ def start(broker, close, today=STOCKS, signal_age=0):
             raise today
         tickers = today if refresh else STOCKS
         return pd.DataFrame({"ticker": tickers, "sector": [f"sector {int(t[1:]) % 8}" for t in tickers]})
+    broker.day = close.index[-1]
     B.SIGNAL_META.write_text(json.dumps({"as_of": str((TODAY - pd.Timedelta(days=signal_age)).date())}))
-    with mock.patch.object(T, "load_prices", lambda *a, **kw: (close.copy(), VOLUME[[*close]].where(close.notna()))), \
+    with mock.patch.object(D.yf, "download", yahoo_now), mock.patch.object(D, "_last_complete_session", lambda: broker.day), \
             mock.patch.object(T, "load_universe", stock_list), mock.patch("paper.earnings_soon", lambda *a: None), \
-            mock.patch.object(B, "broker_b", lambda: broker), contextlib.redirect_stdout(io.StringIO()) as printed:
+            mock.patch.object(B, "broker_b", lambda: broker), mock.patch("time.sleep") as sleep, \
+            contextlib.redirect_stdout(io.StringIO()) as printed:
         B.main([])
-    return NS(broker=broker, sent=broker.sent[sent:], state=T.load_state(0, T.STATE_PATH), printed=printed.getvalue(),
-              downloads=len(downloads), report=next((TMP / "reports").glob("*.md")).read_text())
+    state = T.ledger.load(T.STATE_PATH)
+    return NS(broker=broker, sent=broker.sent[before:], printed=printed.getvalue(), downloads=len(downloads),
+              state=state if state.get("format") == "tranches" else T.load_state(0, T.STATE_PATH),
+              pauses=[c.args[0] for c in sleep.call_args_list],
+              report=(TMP / "reports" / f"{broker.day.date()}.md").read_text())
 
 
 def trade(close, today=STOCKS, reviewed=LAST_MONTH, signal_age=0, held=HELD, bought=LAST_MONTH, cash=80_000.0, refuse=(),
           **saved):
-    """The first start of a day. `reviewed` is the day of the last monthly trades, `saved` the rest of the trader's records."""
+    """The first start for a day. `reviewed` is the day of the last monthly trades, `saved` the rest of the trader's
+    records."""
     state = {**T.new_state(100_000.0), "last_run": LAST_MONTH, "last_rebalance": reviewed, "pending": [], **saved}
-    state["positions"] = {t: {"shares": 100.0, "avg_cost": 100.0, "entry_date": bought, "high": 100.0,
-                              "last_price": 100.0, "last_rank": 1} for t in held}
+    state["positions"] = {t: {"shares": 1.0, "avg_cost": 1.0, "entry_date": bought, "high": 1.0, "last_price": 1.0,
+                              "last_rank": 1} for t in held}
     T.save_state(state, T.STATE_PATH)
+    T.RECENT_PRICES.unlink(missing_ok=True)
     return start(Broker(held, cash, refuse), close, today, signal_age)
 
 
-def lost(*stocks, days=slice(None)):
+def lost(*stocks, days=slice(None), close=CLOSE):
     """The prices without those of these stocks: all of them, or only some days."""
-    close = CLOSE.copy()
+    close = close.copy()
     close.loc[close.index[days], list(stocks)] = np.nan
     return close.dropna(axis=1, how="all")
 
@@ -215,7 +219,7 @@ expect("a stock without a price has left the index: the trades go ahead, with th
 r = trade(lost("S05"), today=[t for t in STOCKS if t != "S05"])
 expect("a held stock without a price has left the index: sold, at the broker's price", {("sell", "S05"), STOP} <= set(r.sent)
        and ("buy", "S00") in r.sent
-       and np.isclose(sum(r.state["realized"].values()), 100 * (PRICE["S05"] - 60) + 100 * (PRICE["S06"] - 1000)))
+       and np.isclose(sum(r.state["realized"].values()), sum(10_000 * (1 - cost / PRICE[t]) for t, cost in HELD.items())))
 
 r = trade(CLOSE, held={**HELD, "OLD": 100.0}, bought=DAYS[-5])
 expect("a stock without any prices that is too new to be sold: the trades go ahead without it", ("buy", "S00") in r.sent
@@ -236,8 +240,7 @@ for case, run, why in (
          "no price for S09, and the stock list could not be downloaded again (ConnectionError: no answer from Wikipedia)"),
         ("the signal is too old", trade(CLOSE, signal_age=B.MAX_SIGNAL_AGE_DAYS + 1), "the signal is 5 days old")):
     expect(f"{case}: the monthly trades wait, and the stop-loss still sells", run.sent == [STOP]
-           and run.state["last_rebalance"] == run.state["last_run"] == LAST_MONTH
-           and np.isfinite(sum(run.state["realized"].values())))
+           and run.state["last_rebalance"] == LAST_MONTH and np.isfinite(sum(run.state["realized"].values())))
     expect(f"{case}: the report and the log say why", f"trades wait:** {why}" in run.report and f"trades wait: {why}" in run.printed)
 expect("a signal at the age limit is fine", trade(CLOSE, signal_age=B.MAX_SIGNAL_AGE_DAYS).sent == full.sent)
 
@@ -246,13 +249,53 @@ for case, close in (("every price there", CLOSE), ("a stock lost", lost("S09")),
     r = trade(close, reviewed=DAYS[-1], signal_age=30)
     expect(f"an ordinary day, {case}: only the stop-loss", r.sent == [STOP] and not r.downloads and "trades wait" not in r.report)
 
-# ---------------------------------------------------------------- a later start on the same day
+# After a loss of 60%, account B buys nothing for at least 30 days, and until SPY is above its 200-day average.
+HALT = {"reviewed": DAYS[-1], "halted": True, "halted_since": DAYS[-60], "hwm": 1_000_000.0}
+r = trade(CLOSE, **HALT)
+expect("SPY is above its average: the halt ends", not r.state["halted"] and "No price for SPY" not in r.report)
+for case, close in (("SPY lost", lost("SPY")), ("SPY lost on the last day", lost("SPY", days=last_day))):
+    r = trade(close, **HALT)
+    expect(f"{case}: the halt goes on, and the report says why", r.state["halted"] and r.state["hwm"] == 1_000_000
+           and "No price for SPY" in r.report)
+
+# After a big loss, account B may only be half invested, so it sells some of the stock with the worst rank.
+CUT = {"reviewed": DAYS[-1], "held": {"S00": 60.0, "S20": 60.0}, "cash": 5_000.0, "hwm": 1_000_000.0}
+for case, close in (("every price there", CLOSE), ("the best stock lost", lost("S00")),
+                    ("the best stock lost on the last day", lost("S00", days=last_day))):
+    r = trade(close, **CUT)
+    expect(f"a forced cut, {case}: it hits the worst stock", r.sent == [("trim", "S20")])
+r = trade(CLOSE, **{**CUT, "held": {"S00": 60.0, "S35": 60.0}})
+expect("a forced cut: a stock without a score is the worst one", r.sent == [("trim", "S35")])
+
+# ---------------------------------------------------------------- days without a price in the past
+# S00 is the best stock, and S05 is held.
+for case, days in (("one day", [-100]), ("the day that the one-month change starts from", [-22]), ("the day before the last", [-2]),
+                   ("22 days in a row", slice(-60, -38)), ("15 of the last 30 days", slice(-20, -5))):
+    r, gap = trade(lost("S00", "S05", days=days)), [str(d.date()) for d in DAYS[days]]
+    said = gap[0] if len(gap) == 1 else f"{len(gap)} days from {gap[0]} to {gap[-1]}"
+    expect(f"no price in the past, {case}: the same trades, and the report names the days", r.sent == full.sent
+           and f"count as unchanged: S00 ({said}), S05 ({said})" in r.report)
+expect("no price in the past for a stock without a score: the report doesn't mention it",
+       "count as unchanged" not in full.report + trade(lost("S35", days=[-100])).report)
+falling = CLOSE.assign(SPY=np.linspace(200, 100, len(DAYS)))
+below, r = trade(falling), trade(lost("SPY", days=[-100], close=falling))
+expect("no price for SPY on a day in the past: it still counts as below its average, and less money is invested",
+       "RISK-OFF" in below.report and "RISK-OFF" in r.report and r.broker.cash == below.broker.cash > full.broker.cash + 1000)
+
+# ---------------------------------------------------------------- the next try
+# daily.py starts the trader again after "trades wait" or "  ERROR ". Until about 1:15 PM on the next day, that is for the same
+# trading day.
 r = trade(lost("S09", days=last_day))
-later = start(r.broker, CLOSE)
-expect("the lost price is there at the next start: the monthly trades go ahead", ("buy", "S00") in later.sent
-       and STOP not in later.sent and later.state["last_rebalance"] == later.state["last_run"] == DAYS[-1])
-later = start(r.broker, CLOSE)
-expect("after that, nothing is left to do", not later.sent and "Already ran" in later.printed)
+still = start(r.broker, lost("S09", days=last_day))
+expect("the price is still missing at the next start: the monthly trades still wait",
+       not still.sent and "trades wait: no price for S09" in still.printed and still.state["last_rebalance"] == LAST_MONTH)
+later = start(r.broker)
+expect("the price is there at the next start: the monthly trades go ahead, and the stop-loss isn't sold twice",
+       ("buy", "S00") in later.sent and [STOP, *later.sent] == full.sent and later.state["last_rebalance"] == DAYS[-1])
+expect("several tries for a day: the report has all of them", later.report.count("trades wait:** no price for S09") == 2
+       and later.report.count(", next try: ") == 2 and "SELL S06" in later.report and "BUY S00" in later.report)
+later = start(r.broker)
+expect("the monthly trades are done: a later start does nothing", not later.sent and "Already ran" in later.printed)
 
 ORDINARY = {"reviewed": DAYS[-1]}
 SPACE = {"held": {t: 60.0 for t in ("S05", "S07", "S08", "S09")}, "cash": 60_000.0}      # 5 new stocks fit in, the most for a month
@@ -265,30 +308,40 @@ for case, refused, kw in (("a stop-loss", STOP, ORDINARY), ("a stop-loss on the 
     expect(f"the broker refuses {case}: the other orders go out, and the report says so", refused in usual.sent
            and refused not in r.sent and set(r.sent) <= set(usual.sent) and f"go through:** {refused[1]}." in r.report)
     r.broker.refuse.clear()
-    later = start(r.broker, CLOSE)
+    later = start(r.broker)
     expect(f"the broker refuses {case}: the next start sends it", refused in later.sent
-           and {*r.sent, *later.sent} == {*usual.sent} and len(r.sent + later.sent) == len(usual.sent))
-    expect(f"the broker refuses {case}: after that, nothing is left to do", not start(r.broker, CLOSE).sent
-           and later.state["last_rebalance"] == later.state["last_run"] == DAYS[-1])
+           and {*r.sent, *later.sent} == {*usual.sent} and len(r.sent + later.sent) == len(usual.sent)
+           and later.state["last_rebalance"] == DAYS[-1])
+    expect(f"the broker refuses {case}: in the same size", {*r.broker.qty} == {*usual.broker.qty}
+           and np.isclose(r.broker.qty.get(refused[1], 0), usual.broker.qty.get(refused[1], 0), rtol=0.01))
+    expect(f"the broker refuses {case}: after that, nothing is left to do", "Already ran" in start(r.broker).printed)
 r = trade(CLOSE, refuse=["S00"], **SPACE)
 expect("a refused purchase doesn't count for the month's limit", r.state["new_positions"] == {str(DAYS[-1].to_period("M")): 4})
+r = trade(CLOSE.iloc[:-1], refuse=["S00"], reviewed=DAYS[-2] - pd.DateOffset(months=1), **SPACE)
+r.broker.refuse.clear()
+later = start(r.broker)
+expect("the next start is for the next trading day: it sends a refused purchase, too",
+       ("buy", "S00") in later.sent and later.state["last_rebalance"] == DAYS[-1])
 
-(TMP / "orders.jsonl").write_text("".join(json.dumps({"date": str(day.date()), "ticker": t, "action": "sell", "ref_price": 100.0}) + "\n"
-                                          for day, t in ((DAYS[-3], "OLD"), (DAYS[-2], "S01"), (DAYS[-1], "S02"))))
-sold = lambda t, day: {"symbol": t, "side": "sell", "status": "filled", "filled_qty": 1.0, "filled_avg_price": 99.0,  # noqa: E731
-                       "filled_at": pd.Timestamp(day.date()).tz_localize(T.ET) + pd.Timedelta(hours=12), "client_order_id": t}
-rows = T.fills_since_last_run(NS(closed_orders=lambda after: [sold("S01", DAYS[-1]), sold("S02", TODAY + pd.Timedelta(days=1))],
-                                 daily_bars=lambda *a: pd.DataFrame(columns=["open"])), {"last_run": DAYS[-2]}, CLOSE)[2]
-expect("the report knows the signal's price of every order since the last finished run", [r["signal_close"] for r in rows] == [100, 100])
+# Orders that are sent after the close are filled at the next open, before the next try for the same trading day.
+r = trade(CLOSE.iloc[:-1], refuse=["S00"], reviewed=DAYS[-2] - pd.DateOffset(months=1))
+for order in r.broker.filled:
+    order["filled_at"] = DAYS[-1].tz_localize(T.ET) + pd.Timedelta(hours=9.5)
+again, later = start(r.broker, CLOSE.iloc[:-1]), start(r.broker)
+rows = [line for line in (again.report + later.report).splitlines() if line.startswith("| S06 ") and "| sell " in line]
+expect("a sale is reported as filled only once, by the run that knows that day's close", len(rows) == 1 and "that day's close" in rows[0]
+       and pd.read_csv(TMP / "fills.csv")["close"].notna().all())
 
-# ---------------------------------------------------------------- a day is missing in the middle
-for case, days in (("100 days ago", [-100]), ("a month ago", [-22]), ("a year ago", [-253]), ("5 days in a row", slice(-60, -55))):
-    r = trade(lost("S00", "S05", "SPY", days=days))
-    expect(f"missing in the middle, {case}: the same trades, and the report says so", r.sent == full.sent
-           and "left out days of S00, S05, SPY" in r.report)
-r = trade(lost("S00", days=slice(-60, -54)))
-expect("6 days in a row are missing: the stock is not bought", ("buy", "S00") not in r.sent and ("buy", "S01") in r.sent)
-expect("nothing is missing: the report doesn't mention it", "left out" not in full.report)
+# Seven good stocks, and two without a score that have to pay for the two best ones that aren't there yet.
+SWAP = {"held": {t: PRICE[t] for t in [*STOCKS[1:8], "S30", "S31"]}, "cash": 5_000.0}
+usual, r = trade(CLOSE, **SWAP), trade(CLOSE, refuse=["S30"], **SWAP)
+expect("the broker refuses one of two sales: one purchase has enough money, and the other waits, instead of a small one",
+       usual.sent == [("sell", "S30"), ("sell", "S31"), ("buy", "S00"), ("buy", "S08")]
+       and r.sent == [("sell", "S31"), ("buy", "S00")] and "needs the money of a sale" in r.report)
+r.broker.refuse.clear()
+later = start(r.broker)
+expect("the next start does the rest, in full", later.sent == [("sell", "S30"), ("buy", "S08")]
+       and later.state["last_rebalance"] == DAYS[-1] and np.isclose(r.broker.qty["S08"], usual.broker.qty["S08"]))
 
 # ---------------------------------------------------------------- the company data for the quality screen
 GOOD = {"marketCap": 5e10, "sector": "Energy", "operatingMargins": 0.2, "freeCashflow": 1e9, "debtToEquity": 50.0}
@@ -309,11 +362,8 @@ def screened(*answers, stock="S00", **kw):
             if isinstance(answer, Exception):
                 raise answer
             return answer
-    with mock.patch.object(T, "quality_screen", P.quality_screen), mock.patch.object(P.yf, "Ticker", Ticker), \
-            mock.patch("time.sleep") as sleep:
-        r = trade(CLOSE, **kw)
-    r.pauses, r.left = [c.args[0] for c in sleep.call_args_list], len(answers)
-    return r
+    with mock.patch.object(T, "quality_screen", P.quality_screen), mock.patch.object(P.yf, "Ticker", Ticker):
+        return trade(CLOSE, **kw)
 
 
 BUSY = P.yf.exceptions.YFRateLimitError()
@@ -338,22 +388,22 @@ r = screened({k: v for k, v in GOOD.items() if k != "operatingMargins"})
 expect("Yahoo knows the company but no margin: the next stock is bought instead", ("buy", "S00") not in r.sent and not r.pauses)
 
 # ---------------------------------------------------------------- a mode with four tranches
-FOUR = {"S00": 60.0, "S01": 60.0, "S02": 60.0, "S06": 1000.0}
-book = T.ledger.split({**T.new_state(5_000.0), "hwm": 45_000.0, "last_run": LAST_MONTH, "positions": {
-    t: {"shares": 100.0, "avg_cost": cost, "entry_date": LAST_MONTH, "high": 100.0, "last_price": 100.0, "last_rank": 1}
-    for t, cost in FOUR.items()}}, 4, [1] * 4, "riskx2_t4")      # each one is due from the first day of a month
-for tranche in book["tranches"]:
+FOUR = {**{t: 60.0 for t in STOCKS[:4]}, "S06": 1000.0}
+parts = T.ledger.split({**T.new_state(50_000.0), "hwm": 100_000.0, "last_run": LAST_MONTH, "positions": {
+    t: {"shares": 10_000 / PRICE[t], "avg_cost": cost, "entry_date": LAST_MONTH, "high": cost, "last_price": PRICE[t],
+        "last_rank": 1} for t, cost in FOUR.items()}}, 4, [1] * 4, "riskx2_t4")      # each one is due from the first day of a month
+for tranche in parts["tranches"]:
     tranche["last_rebalance"] = LAST_MONTH
 
 
-def four(close, broker=None, screen=T.quality_screen, switch=False):
+def four(close=CLOSE, broker=None, screen=T.quality_screen, switch=False, refuse=()):
     """One start in that mode, the first one unless there is a `broker`. switch: it's the first month in that mode."""
     if not broker:
-        T.ledger.save({**book, "tranches": [{k: v for k, v in tranche.items() if switch or k != "transition"}
-                                            for tranche in book["tranches"]]}, T.STATE_PATH)
-        broker = Broker(FOUR, 5_000.0)
+        T.ledger.save({**parts, "tranches": [{k: v for k, v in tranche.items() if switch or k != "transition"}
+                                             for tranche in parts["tranches"]]}, T.STATE_PATH)
+        T.RECENT_PRICES.unlink(missing_ok=True)
+        broker = Broker(FOUR, 50_000.0, refuse)
     with mock.patch.object(B, "MODE", "riskx2_t4"), mock.patch.object(T, "schedule", lambda mandate: [1] * 4), \
-            mock.patch.object(T, "load_state", lambda *a: T.ledger.load(T.STATE_PATH)), \
             mock.patch.object(T, "quality_screen", screen):
         return start(broker, close)
 
@@ -365,47 +415,42 @@ def no_data(*a):
 
 
 def made(r):
-    return ("buy", "S03") in r.sent and r.state["last_run"] == DAYS[-1] and all(
+    return ("buy", "S04") in r.sent and all(
         tranche["last_rebalance"] == DAYS[-1] and "transition" not in tranche for tranche in r.state["tranches"])
 
 
 STOP4 = ("trim", "S06")     # the four tranches' shares, in one order
 for name, switch in (("four tranches", False), ("a switch to four tranches", True)):
-    usual = four(CLOSE, switch=switch)
-    expect(f"{name}, every price there: the monthly trades go ahead", made(usual) and STOP4 in usual.sent
-           and "trades wait" not in usual.report)
+    usual = four(switch=switch)
+    expect(f"{name}, every price there: the monthly trades go ahead", made(usual) and "trades wait" not in usual.report
+           and (STOP4 in usual.sent) != switch)      # S06 has a score, so it belongs to the new portfolio
     r = four(lost("S00", "SPY", days=[-100]), switch=switch)
-    expect(f"{name}, a day is missing in the middle: the same trades, and the report says so", r.sent == usual.sent
-           and "left out days of S00, SPY" in r.report)
-    for case, close, screen, why in (("SPY lost on the last day", lost("SPY", days=last_day), T.quality_screen, "no price for SPY"),
+    expect(f"{name}, no price in the past: the same trades, and the report names the day", r.sent == usual.sent
+           and f"count as unchanged: S00 ({DAYS[-100].date()}), SPY (" in r.report)
+    for case, close, screen, why in (("SPY lost", lost("SPY"), T.quality_screen, "no price for SPY"),
+                                     ("SPY lost on the last day", lost("SPY", days=last_day), T.quality_screen, "no price for SPY"),
+                                     ("the stock with the stop-loss lost", lost("S06"), T.quality_screen, "no price for S06"),
                                      ("no company data", CLOSE, no_data, "no company data")):
         r = four(close, screen=screen, switch=switch)
         expect(f"{name}, {case}: the monthly trades wait, and the stop-loss still sells", r.sent == [STOP4]
-               and all(tranche["last_rebalance"] == r.state["last_run"] == LAST_MONTH and ("transition" in tranche) == switch
+               and all(tranche["last_rebalance"] == LAST_MONTH and ("transition" in tranche) == switch
                        for tranche in r.state["tranches"]))
         expect(f"{name}, {case}: the report and the log say why", f"trades wait:** {why}" in r.report
                and f"trades wait: {why}" in r.printed)
-        later = four(CLOSE, r.broker)
+        later = four(broker=r.broker)
         expect(f"{name}, {case}: the next start makes them", made(later) and STOP4 not in later.sent
-               and (switch or {STOP4, *later.sent} == {*usual.sent}) and "Already ran" in four(CLOSE, r.broker).printed)
-
-# After a loss of 60%, account B buys nothing for at least 30 days, and until SPY is above its 200-day average.
-HALT = {"reviewed": DAYS[-1], "halted": True, "halted_since": DAYS[-60], "hwm": 1_000_000.0}
-r = trade(CLOSE, **HALT)
-expect("SPY is above its average: the halt ends", not r.state["halted"] and "No price for SPY" not in r.report)
-for case, close in (("SPY lost", lost("SPY")), ("SPY lost on the last day", lost("SPY", days=last_day))):
-    r = trade(close, **HALT)
-    expect(f"{case}: the halt goes on, and the report says why", r.state["halted"] and r.state["hwm"] == 1_000_000
-           and "No price for SPY" in r.report)
-
-# After a big loss, account B may only be half invested, so it sells some of the stock with the worst rank.
-CUT = {"reviewed": DAYS[-1], "held": {"S00": 60.0, "S20": 60.0}, "cash": 5_000.0, "hwm": 1_000_000.0}
-for case, close in (("every price there", CLOSE), ("the best stock lost", lost("S00")),
-                    ("the best stock lost on the last day", lost("S00", days=last_day))):
-    r = trade(close, **CUT)
-    expect(f"a forced cut, {case}: it hits the worst stock", r.sent == [("trim", "S20")])
-r = trade(CLOSE, **{**CUT, "held": {"S00": 60.0, "S35": 60.0}})
-expect("a forced cut: a stock without a score is the worst one", r.sent == [("trim", "S35")])
+               and (switch or {STOP4, *later.sent} == {*usual.sent}) and "Already ran" in four(broker=r.broker).printed)
+    for refused in (usual.sent[0], ("buy", "S04"), usual.sent[-1]):
+        r = four(switch=switch, refuse=[refused[1]])
+        expect(f"{name}, the broker refuses to {' '.join(refused)}: the report says so, and the trades aren't done",
+               refused in usual.sent and refused not in r.sent and f"go through:** {refused[1]}." in r.report
+               and all(tranche["last_rebalance"] == LAST_MONTH for tranche in r.state["tranches"]))
+        r.broker.refuse.clear()
+        later = four(broker=r.broker)
+        expect(f"{name}, the broker refuses to {' '.join(refused)}: the next start sends it", refused in later.sent
+               and all(tranche["last_rebalance"] == DAYS[-1] for tranche in later.state["tranches"])
+               and "Already ran" in four(broker=r.broker).printed)
+T.STATE_PATH.unlink()
 
 # signal.csv lists stocks with equal scores in the order that STRATEGY.md gives. tests/test_signals.py checks that.
 order = [str(t) for t in np.random.default_rng(2).permutation(STOCKS[:30])]

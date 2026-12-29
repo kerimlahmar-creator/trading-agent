@@ -169,7 +169,8 @@ def describe(o, ranked, feat, i, state, mandate, sel):
 
 def write_report(date, ctx, recs, state, equity, fills, mandate, report_dir=REPORT_DIR,
                  title="Paper portfolio", extra_lines=(),
-                 orders_heading="New orders (fill at next trading day's close)", name=None):
+                 orders_heading="New orders (fill at next trading day's close)", name=None, add=False):
+    """add: below the report that is there already, instead of in its place."""
     report_dir.mkdir(exist_ok=True)
     w = weights(state, equity) if equity else {}
     lines = [
@@ -212,6 +213,8 @@ def write_report(date, ctx, recs, state, equity, fills, mandate, report_dir=REPO
                 for t, p in sorted(state["positions"].items(), key=lambda kv: -w[kv[0]])]
         lines += ["## Holdings", "", pd.DataFrame(rows).to_markdown(index=False), ""]
     path = report_dir / (name or f"{date.date()}.md")
+    if add and path.exists():
+        lines = [path.read_text(), "", *lines]
     path.write_text("\n".join(lines))
     return path
 

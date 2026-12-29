@@ -4,12 +4,13 @@
   python trade_alpaca.py --dry-run   full decision run; prints and reports orders; places nothing
   python trade_alpaca.py             decide and submit orders to the paper account
 
-Run once per trading day. If the monthly trades have to wait or an order doesn't go through, the next start makes up for
-it. Otherwise it does nothing. It trades on the most recent completed session (15 minutes after its close). Orders are
+Run once per trading day. It trades on the most recent completed session (15 minutes after its close). Orders are
 DAY market orders: run while the market is open (the scheduled task runs at 12:04pm PT = 3:04pm ET) and they fill
 within minutes, about an hour before that day's close (the backtest's fill price); run after the close and they
 queue for the next open. Positions and cash come from Alpaca;
 entry dates, highs, drawdown state and wash-sale history are kept in broker_state/.
+If the monthly trades have to wait, or an order doesn't go through, the next run tries again, also for the same session.
+After a refused order, the monthly review is done again with the newest prices, until every order has gone through.
 
 Guardrails (mandate.yaml -> execution): paper keys only, kill-switch file, max orders per
 run, max order size, no margin, no stacking on top of unfilled orders.
@@ -95,13 +96,21 @@ def ensure_latest_session(broker, close, volume, min_coverage=0.9):
                            f"closes ({coverage:.0%} of stocks)")
 
 
-def fill_holes(close, days=5):
-    """Yahoo also leaves out days in the middle, and one of them is enough: a stock without a 200-day average is sold, or
-    never bought. So for up to 5 days in a row, the price of the day before counts. The last day stays empty, because the
-    monthly trades wait for that one. Returns (close, a note for the report)."""
-    filled = close.ffill(limit=days).where(close.bfill().notna())
-    holes = close.columns[(close.isna() & filled.notna()).any()]
-    return filled, f"Yahoo left out days of {', '.join(holes)}; the price of the day before counts" if len(holes) else None
+def features(close, volume, positions, params):
+    """compute_features(), also where Yahoo has no price: (the features, {stock: the days in the past without one}).
+
+    It lacks some days for good, such as 2026-11-30 for CBSH, and in 2026 it lacked up to 22 in a row for PSKY. One is enough
+    for the average of 200 days to fail, and more than 10 of the last 30 for that of the volume. The stock would be sold, or
+    never bought. So on such a day a stock keeps its price and its volume. On the last day only a stock that is held gets a
+    price, from the broker, because its orders need it. ready_to_rank() looks for the others.
+    """
+    close = close.reindex(columns=[*close, *sorted({"SPY", *positions} - {*close})])     # the rules look all of these up
+    lost = close.isna() & close.ffill().notna() & close.bfill().notna()
+    feat = compute_features(close.where(~lost, close.ffill()), volume.where(~lost, volume.ffill()), params)
+    for t, p in positions.items():
+        if pd.isna(close[t].iloc[-1]):
+            feat["close"].loc[close.index[-1], t] = p["current_price"]
+    return feat, {t: [str(d.date()) for d in close.index[lost[t]]] for t in close if lost[t].any()}
 
 
 def is_rebalance_day(state, date, mandate):
@@ -174,11 +183,12 @@ def fills_since_last_run(broker, meta, close):
     if log.exists():
         for line in log.read_text().splitlines():
             r = json.loads(line)
-            if r["date"] >= str(meta["last_run"].date()):      # also those of later starts that left something to do
+            if r["date"] == str(meta["last_run"].date()):
                 refs[(r["ticker"], r["action"] == "buy")] = r["ref_price"]
-    # The last run happened after its session's close, so fills from that session were already reported.
+    # The last run happened after its session's close, so fills from that session were already reported. Fills from a session
+    # that isn't over yet are for the next run, which knows its close.
     orders = [o for o in broker.closed_orders(after=meta["last_run"].to_pydatetime())
-              if o.get("filled_at") is None or _session(o, None) > meta["last_run"]]
+              if o.get("filled_at") is None or meta["last_run"] < _session(o, None) <= close.index[-1]]
     filled = [o for o in orders if o["filled_avg_price"]]
     opens = {}
     for day in {_session(o, close.index[-1]) for o in filled}:
@@ -241,6 +251,23 @@ def execution_line(summary, mandate):
             f"(market movement, not an execution cost).")
 
 
+def trouble_lines(feat, holes, ranked, waits, refused):
+    """The report's lines about missing prices and orders that didn't go through."""
+    lines = []
+    if pd.isna(feat["close"]["SPY"].iloc[-1]):
+        lines.append("- No price for SPY, so the market regime counts as risk-off today")
+    used = {"SPY", *(ranked.index if ranked is not None else ())} & {*holes}
+    if used:
+        days = lambda d: ", ".join(d) if len(d) < 4 else f"{len(d)} days from {d[0]} to {d[-1]}"  # noqa: E731
+        lines.append("- Days without a price from Yahoo, which count as unchanged: "
+                     + ", ".join(f"{t} ({days(holes[t])})" for t in sorted(used)))
+    if waits:
+        lines.append(f"- **The monthly trades wait:** {waits}")
+    if refused:
+        lines.append(f"- **Orders that didn't go through:** {', '.join(refused)}. The next run tries again")
+    return lines
+
+
 def pre_trade_checks(orders, state, equity, mandate):
     ex = mandate["execution"]
     if len(orders) > ex["max_orders_per_run"]:
@@ -259,7 +286,7 @@ def pre_trade_checks(orders, state, equity, mandate):
 
 def submit(broker, orders, state, feat, i, equity, date, dry_run):
     """Sells first, then buys funded only by cash + expected sale proceeds (no margin)."""
-    est_cash, results = state["cash"], []
+    est_cash, results, refused_sale = state["cash"], [], False
     order_rank = {"sell": 0, "trim": 1, "buy": 2}
     for o in sorted(orders, key=lambda o: order_rank[o["action"]]):
         t = o["ticker"]
@@ -288,6 +315,10 @@ def submit(broker, orders, state, feat, i, equity, date, dry_run):
                     res["status"] = "skipped: no cash left"
                     results.append(res)
                     continue
+                if refused_sale and notional < o["weight"] * equity:     # bought too small, it would stay too small
+                    res["status"] = "skipped: needs the money of a sale that didn't go through"
+                    results.append(res)
+                    continue
                 if not broker.tradable(t):
                     res["status"] = "skipped: not tradable/fractionable on Alpaca"
                     results.append(res)
@@ -299,8 +330,19 @@ def submit(broker, orders, state, feat, i, equity, date, dry_run):
             res.setdefault("status", "dry-run")
         except Exception as e:   # one failed order shouldn't block the others; cash isn't counted
             res["status"] = f"ERROR {type(e).__name__}: {e}"
+            refused_sale = refused_sale or o["action"] != "buy"
         results.append(res)
     return results
+
+
+def failed(results):
+    """The stocks with an order that didn't go through."""
+    return [r["ticker"] for r in results if r["status"].startswith("ERROR")]
+
+
+def not_bought(state, date):
+    """decide() has counted a buy as one of this month's new stocks, but it didn't go through."""
+    state["new_positions"][str(date.to_period("M"))] -= 1
 
 
 def update_meta(state, orders, results, feat, i, entry_date, lt_days):
@@ -309,8 +351,8 @@ def update_meta(state, orders, results, feat, i, entry_date, lt_days):
     for o in orders:
         t = o["ticker"]
         if (t, o["action"]) not in ok:
-            if o["action"] == "buy":        # decide() has counted it as one of the month's new stocks
-                state["new_positions"][str(feat["close"].index[i].to_period("M"))] -= 1
+            if o["action"] == "buy":
+                not_bought(state, feat["close"].index[i])
             continue
         px = float(feat["close"][t].iloc[i])
         if o["action"] in ("sell", "trim"):
@@ -367,14 +409,12 @@ def main(args, broker=None):
     start = (pd.Timestamp.today() - pd.Timedelta(days=550)).date().isoformat()
     close, volume = load_prices(list(uni["ticker"]) + held_outside, start=start, path=RECENT_PRICES, max_age_days=0)
     close, volume, data_note = ensure_latest_session(broker, close, volume)
-    close, holes = fill_holes(close)
-    for t in sorted({"SPY", *positions} - {*close}):
-        close[t] = float("nan")     # the rules look all of these up, also those that Yahoo has no price for
-    feat = compute_features(close, volume, params)
+    feat, holes = features(close, volume, positions, params)
     i, date = len(close) - 1, close.index[-1]
     entry_date = pd.Timestamp(clock["next_open"]).tz_localize(None).normalize()
 
-    if meta["last_run"] is not None and meta["last_run"] >= date and not (args.force or args.dry_run):
+    again = meta["last_run"] is not None and meta["last_run"] >= date
+    if again and not (meta.get("waits") or meta.get("refused") or args.force or args.dry_run):
         print(f"Already ran for {date.date()}. Use --force to rerun.")
         return
     state, unmanaged = sync_state(meta, acct, positions, set(sectors.index), entry_date)
@@ -388,9 +428,6 @@ def main(args, broker=None):
             sectors = uni.set_index("ticker")["sector"]
         except NotReady as e:       # the stop-losses don't wait
             rebalance, waits = False, str(e)
-    for t, p in state["positions"].items():     # an order needs a price, and the broker has one for all that it holds
-        if pd.isna(feat["close"].iloc[i].get(t)):
-            feat["close"].loc[date, t] = p["last_price"]
     if rebalance:
         orders, ctx, waits = decide_or_wait(state, feat, i, sectors, params, mandate, quality_screen(params, mandate))
         rebalance = not waits
@@ -400,19 +437,15 @@ def main(args, broker=None):
     gross = pre_trade_checks(orders, state, equity, mandate)
     recs = [describe(o, ctx["ranked"], feat, i, state, mandate, params["selection"]) for o in orders]
     results = submit(broker, orders, state, feat, i, equity, date, args.dry_run)
-    refused = [r["ticker"] for r in results if str(r.get("status")).startswith("ERROR")]
+    refused = failed(results)
 
     mode = mandate["_mode"]
     extra = [f"- Broker: Alpaca **paper** account {acct['account']}; broker equity ${acct['equity']:,.2f} "
              f"vs model equity ${equity:,.2f}; projected exposure after orders {gross:.0%}",
              f"- Risk mode: {mode['label']} ({mode['version']}); set in risk_modes.yaml"]
-    extra += [f"- Data: {note}" for note in (data_note, holes) if note]
-    if pd.isna(feat["close"]["SPY"].iloc[i]):
-        extra.append("- No price for SPY, so the market regime counts as risk-off today")
-    if waits:
-        extra.append(f"- **The monthly trades wait:** {waits}")
-    if refused:
-        extra.append(f"- **Orders that didn't go through:** {', '.join(refused)}. The next start tries again")
+    if data_note:
+        extra.append(f"- Data: {data_note}")
+    extra += trouble_lines(feat, holes, ctx["ranked"], waits, refused)
     if changes and (changes["added"] or changes["removed"]):
         extra.append(f"- Universe refreshed: {len(changes['added'])} added ({', '.join(changes['added'][:10]) or '-'}), "
                      f"{len(changes['removed'])} removed ({', '.join(changes['removed'][:10]) or '-'})")
@@ -439,15 +472,14 @@ def main(args, broker=None):
     # A dry run writes its own file directly: writing <date>.md first and renaming it would destroy
     # the real report when a dry run follows the day's real run.
     path = write_report(date, ctx, recs, state, equity, fills, mandate, report_dir=REPORT_DIR,
-                        title="Alpaca paper account" + (" (DRY RUN)" if args.dry_run else ""),
-                        extra_lines=extra, orders_heading=heading,
+                        title="Alpaca paper account" + (" (DRY RUN)" if args.dry_run else ", next try" if again else ""),
+                        extra_lines=extra, orders_heading=heading, add=again and not args.dry_run,
                         name=f"{date.date()}-dry-run.md" if args.dry_run else None)
     if not args.dry_run:
         update_meta(state, orders, results, feat, i, entry_date, mandate["tax"]["long_term_days"])
-        if not (waits or refused):      # otherwise a later start makes up for it
-            state["last_run"] = date
-            if rebalance:
-                state["last_rebalance"] = date
+        if rebalance and not refused:
+            state["last_rebalance"] = date
+        state.update(last_run=date, waits=waits, refused=refused)
         save_state(state, STATE_PATH)
         log_fills(fill_rows, STATE_DIR / "fills.csv")
         append_csv(STATE_DIR / "equity.csv", [{
@@ -489,6 +521,7 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
         raise SystemExit("Unfilled orders from a previous run are still open; not stacking new ones. "
                          + ", ".join(f"{o['side']} {o['symbol']}" for o in open_orders))
     uni = load_universe(refresh_monthly=UNIVERSE_REFRESH)
+    changes = uni.attrs.get("changes")
     sectors = uni.set_index("ticker")["sector"]
     clock_open = pd.Timestamp(clock["next_open"]).tz_localize(None).normalize()
 
@@ -498,8 +531,7 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
     start = (pd.Timestamp.today() - pd.Timedelta(days=550)).date().isoformat()
     close, volume = load_prices(list(uni["ticker"]) + held_outside, start=start, path=RECENT_PRICES, max_age_days=0)
     close, volume, data_note = ensure_latest_session(broker, close, volume)
-    close, holes = fill_holes(close)
-    feat = compute_features(close, volume, params)
+    feat, holes = features(close, volume, positions, params)
     i, date = len(close) - 1, close.index[-1]
 
     notes, migration = [], None
@@ -518,7 +550,8 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
         migration = f"- State: tranche schedule changed to days {days}; tranches merged and re-split"
     else:
         book = raw
-    if book.get("last_run") is not None and book["last_run"] >= date and not (args.force or args.dry_run):
+    again = book.get("last_run") is not None and book["last_run"] >= date
+    if again and not (book.get("waits") or book.get("refused") or args.force or args.dry_run):
         print(f"Already ran for {date.date()}. Use --force to rerun.")
         return
 
@@ -540,19 +573,20 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
     # (re-ranking every tranche daily would put them all on the same day and undo the staggering).
     ov = mandate["horizon"].get("rebalance_override")
     override_skipped = bool(ov and ov.get("cadence") == "daily" and date <= pd.Timestamp(ov["until"]))
-    mday, waits = int(month_day(close.index)[i]), None
-    if any(ledger.due(st, days[j], mday, date, False) for j, st in enumerate(book["tranches"])):
+    mday = int(month_day(close.index)[i])
+    due_flags, waits = [ledger.due(st, days[j], mday, date, False) for j, st in enumerate(book["tranches"])], None
+    if any(due_flags):
         try:
             uni = ready_to_rank(close, uni)
             sectors = uni.set_index("ticker")["sector"]
         except NotReady as e:       # the stop-losses don't wait
             waits = str(e)
-    screen, orders_all, ctxs, due_flags, switched = None, [], [], [], []
+    screen, orders_all, ctxs, switched = None, [], [], []
     for j, st in enumerate(book["tranches"]):
         for t, p in st["positions"].items():
             px = positions.get(t, {}).get("current_price")
             p["last_price"] = float(px) if px else p.get("last_price", p["avg_cost"])
-        is_due = not waits and ledger.due(st, days[j], mday, date, False)
+        is_due = due_flags[j] and not waits
         if is_due and screen is None:
             screen = quality_screen(params, mandate)
         if is_due and st.get("transition"):
@@ -570,10 +604,9 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
             orders, ctx, waits = decide_or_wait(st, feat, i, sectors, params, mandate, screen)
         else:
             orders, ctx = decide(st, feat, i, sectors, params, mandate, False)
-        is_due = is_due and not waits
+        due_flags[j] = is_due and not waits
         orders_all.append(orders)
         ctxs.append(ctx)
-        due_flags.append(is_due)
 
     equities = [c["equity"] for c in ctxs]
     total_eq = sum(equities)
@@ -627,6 +660,7 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
         except Exception as e:   # one failed order shouldn't block the others
             res["status"] = f"ERROR {type(e).__name__}: {e}"
         results.append(res)
+    refused = failed(results)
 
     # recommendations: one per tranche order, with what happened to it
     status_of = {(r["ticker"], r["action"]): r.get("status") for r in results}
@@ -650,6 +684,8 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
         done = due_flags[j] or (st.get("last_rebalance") is not None and st["last_rebalance"].to_period("M") == date.to_period("M"))
         if due_flags[j]:
             when = "switched today" if j in switched else "rebalanced today"
+        elif waits and ledger.due(st, d, mday, date, False):
+            when = "waits"
         elif mday < d:
             when = f"{'switches' if st.get('transition') else 'rebalances'} on trading day {d}"
         elif st.get("transition"):
@@ -664,10 +700,9 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
              f"{', '.join(map(str, days))} of each month (today is trading day {mday}); set in risk_modes.yaml"]
     if migration:
         extra.append(migration)
-    extra += [f"- Data: {note}" for note in (data_note, holes) if note]
-    if waits:
-        extra.append(f"- **The monthly trades wait:** {waits}")
-    changes = uni.attrs.get("changes")
+    if data_note:
+        extra.append(f"- Data: {data_note}")
+    extra += trouble_lines(feat, holes, ctx["ranked"], waits, refused)
     if changes and (changes["added"] or changes["removed"]):
         extra.append(f"- Universe refreshed: {len(changes['added'])} added, {len(changes['removed'])} removed")
     if override_skipped:
@@ -698,20 +733,21 @@ def run_tranched(args, broker, mandate, params, acct, positions, open_orders, cl
                else f"Tranche decisions (net orders sent as DAY market orders, {fill_timing(clock)})")
     view = ledger.merge(book)
     path = write_report(date, ctx, recs, view, total_eq, fills, mandate, report_dir=REPORT_DIR,
-                        title="Alpaca paper account" + (" (DRY RUN)" if args.dry_run else ""),
-                        extra_lines=extra, orders_heading=heading,
+                        title="Alpaca paper account" + (" (DRY RUN)" if args.dry_run else ", next try" if again else ""),
+                        extra_lines=extra, orders_heading=heading, add=again and not args.dry_run,
                         name=f"{date.date()}-dry-run.md" if args.dry_run else None)
     if not args.dry_run:
         ledger.apply_crosses(book, crosses, date, lt_days)
+        for r in results:
+            if r["action"] == "buy" and r["status"].startswith(("ERROR", "skipped")):
+                for j in {t - 1 for t in r["tranches"]} - {*switched}:
+                    not_bought(book["tranches"][j], date)
         for j, flag in enumerate(due_flags):
-            if flag:
+            if flag and not refused:
                 book["tranches"][j]["last_rebalance"] = date
-        for j in switched:
-            book["tranches"][j].pop("transition", None)
+                book["tranches"][j].pop("transition", None)
         book["open_orders"] = book.get("open_orders", []) + new_open
-        book.update(mode=mode["name"], tranche_days=days)
-        if not waits:       # otherwise a later start makes up for it
-            book["last_run"] = date
+        book.update(last_run=date, mode=mode["name"], tranche_days=days, waits=waits, refused=refused)
         book.pop("migrated_from_single", None)
         ledger.save(book, STATE_PATH)
         log_fills(fill_rows, STATE_DIR / "fills.csv")

@@ -65,6 +65,10 @@ only until the trader has finished. If a step fails or the monthly trades have t
 to wait or an order didn't go through, every later start tries again, also on the next days. The logs are in
 `insider_founder/logs/`.
 
+**Refused orders** (added 2026-12-29). The monthly trades are only done when every order has gone through. Until then, each
+try does the whole review again with the newest signal and prices. What went through stays. A refused purchase doesn't count
+as one of the month's 5 new stocks, and a stock that needs the money of a refused sale waits for it.
+
 **Missing prices** (added 2026-12-28). Yahoo loses some prices at random, so the signal and the trader ask for missing ones
 again after 90 seconds. A stock that was taken over or renamed never gets one, so if a needed price is still missing, the
 stock list is downloaded again. If the stock is still on it:
@@ -74,11 +78,11 @@ stock list is downloaded again. If the stock is still on it:
 - The stop-losses are still checked. A held stock without a price from Yahoo counts with the broker's price. Without a
   price for SPY, the market counts as below its 200-day average for that day.
 
-**Missing days and company data** (added 2026-12-29). If days are missing in the middle of a stock's prices, up to 5 in a row
-count with the price of the day before. The trader only buys and keeps stocks whose numbers are complete, and a single
-missing day would leave a stock without a 200-day average for 200 days. Before the trader buys a stock, it checks the
-company's data from Yahoo (margin, cash flow and debt). If there is none, and none when it asks again after 90 seconds, the
-monthly trades wait.
+**Missing days and company data** (added 2026-12-29). Yahoo also lacks some days in the past for good, such as 2026-11-30 for
+CBSH, so the monthly trades don't wait for those. On such a day a stock counts as unchanged, in price and volume, and the
+report names it. Otherwise a single missing day would leave a stock without a 200-day average for 200 days, and the trader
+would sell it, or never buy it. Before the trader buys a stock, it checks the company's data from Yahoo (margin, cash flow
+and debt). If there is none, and none when it asks again after 90 seconds, the monthly trades wait.
 
 ## How it will be judged
 
